@@ -1,6 +1,7 @@
 # EnSub — Frontend
 
-React + TypeScript + Vite. Маршрут `/player` — локальный видеоплеер с двойными
+React + TypeScript + Vite, Vidstack Player (UI плеера), Tailwind CSS v4 +
+shadcn/ui (тёмная тема). Маршрут `/player` — локальный видеоплеер с двойными
 интерактивными субтитрами (EN/RU, SRT/VTT).
 
 ## Команды
@@ -16,8 +17,10 @@ npm run preview  # предпросмотр production-сборки
 ## Структура `src/`
 
 - `app/` — провайдеры (TanStack Query зарезервирован для серверного состояния).
+- `components/ui/` — компоненты shadcn/ui (Radix UI + Tailwind).
+- `components/player/` — Vidstack-плеер, оверлей субтитров, карточка слова, настройки.
 - `pages/` — страница плеера.
-- `components/player/` — видео, оверлей субтитров, карточка слова, настройки.
 - `features/subtitles/` — парсер SRT/VTT, токенизация, поиск активной cue.
-- `features/player/` — подписка на активную cue элемента `<video>`.
+- `features/player/` — подписка на активную cue через store Vidstack (`MediaPlayerInstance`).
 - `stores/` — Zustand-хранилище настроек субтитров (localStorage).
+- `lib/` — утилиты shadcn/ui.

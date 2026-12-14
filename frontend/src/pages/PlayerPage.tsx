@@ -1,8 +1,27 @@
+import {
+  MediaPlayer,
+  MediaProvider,
+  type MediaPlayerInstance,
+  type VideoSrc,
+} from '@vidstack/react'
+import {
+  DefaultVideoLayout,
+  defaultLayoutIcons,
+} from '@vidstack/react/player/layouts/default'
+import { Film, Repeat1, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { FilePicker } from '../components/player/FilePicker'
 import { SubtitleOverlay } from '../components/player/SubtitleOverlay'
 import { SubtitleSettingsPanel } from '../components/player/SubtitleSettingsPanel'
 import { WordCard } from '../components/player/WordCard'
+import { createVideoSource } from '../features/player/videoSource'
 import {
   findRepeatableCue,
   trackTimeMs,
@@ -16,7 +35,6 @@ import type {
   SubtitleTrack,
 } from '../features/subtitles/types'
 import { useSubtitleSettingsStore } from '../stores/subtitleSettingsStore'
-import './PlayerPage.css'
 
 type TrackMap = Record<SubtitleLanguage, SubtitleTrack | null>
 type TrackErrorMap = Record<SubtitleLanguage, string | null>
@@ -28,6 +46,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false
   }
+  if (target.closest('[role="listbox"], [role="menu"]')) {
+    return true
+  }
   return (
     target.isContentEditable ||
     target.tagName === 'INPUT' ||
@@ -37,9 +58,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function PlayerPage() {
-  const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null)
-  const [videoUrl, setVideoUrl] = useState<string | null>(null)
+  const [player, setPlayer] = useState<MediaPlayerInstance | null>(null)
+  const [videoSource, setVideoSource] = useState<VideoSrc | null>(null)
   const [videoFileName, setVideoFileName] = useState<string | null>(null)
+  const [videoError, setVideoError] = useState<string | null>(null)
   const [tracks, setTracks] = useState<TrackMap>(INITIAL_TRACKS)
   const [trackErrors, setTrackErrors] = useState<TrackErrorMap>(INITIAL_ERRORS)
   const [selectedWord, setSelectedWord] = useState<string | null>(null)
@@ -50,11 +72,12 @@ export function PlayerPage() {
   const subtitlePosition = useSubtitleSettingsStore((state) => state.position)
 
   useEffect(() => {
-    if (!videoUrl) {
+    const objectUrl = videoSource?.src
+    if (typeof objectUrl !== 'string') {
       return
     }
-    return () => URL.revokeObjectURL(videoUrl)
-  }, [videoUrl])
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [videoSource])
 
   useEffect(() => {
     return () => {
@@ -67,8 +90,9 @@ export function PlayerPage() {
   const handleVideoSelected = useCallback((file: File) => {
     wasPlayingBeforeCardRef.current = false
     setSelectedWord(null)
+    setVideoError(null)
     setVideoFileName(file.name)
-    setVideoUrl(URL.createObjectURL(file))
+    setVideoSource(createVideoSource(file, URL.createObjectURL(file)))
   }, [])
 
   const handleSubtitleSelected = useCallback(
@@ -103,15 +127,16 @@ export function PlayerPage() {
   const handleWordClick = useCallback(
     (word: string) => {
       if (useSubtitleSettingsStore.getState().autoPause) {
-        if (selectedWord === null && videoElement) {
-          wasPlayingBeforeCardRef.current =
-            !videoElement.paused && !videoElement.ended
+        if (selectedWord === null && player) {
+          wasPlayingBeforeCardRef.current = !player.paused && !player.$state.ended()
         }
-        videoElement?.pause()
+        if (player) {
+          void player.pause().catch(() => undefined)
+        }
       }
       setSelectedWord(word)
     },
-    [selectedWord, videoElement],
+    [selectedWord, player],
   )
 
   const handleCloseCard = useCallback(() => {
@@ -125,13 +150,13 @@ export function PlayerPage() {
       wasPlayingBeforeCardRef.current
     wasPlayingBeforeCardRef.current = false
 
-    if (shouldResume && videoElement) {
-      void videoElement.play().catch(() => undefined)
+    if (shouldResume && player) {
+      void player.play().catch(() => undefined)
     }
-  }, [videoElement])
+  }, [player])
 
   const repeatCurrentCue = useCallback(() => {
-    if (!videoElement) {
+    if (!player) {
       return
     }
 
@@ -146,14 +171,14 @@ export function PlayerPage() {
       const offsetSeconds = settings[language].offsetSeconds
       const cue = findRepeatableCue(
         track.cues,
-        trackTimeMs(videoElement.currentTime, offsetSeconds),
+        trackTimeMs(player.$state.realCurrentTime(), offsetSeconds),
       )
       if (cue) {
-        videoElement.currentTime = Math.max(0, cue.startMs / 1000 - offsetSeconds)
+        player.currentTime = Math.max(0, cue.startMs / 1000 - offsetSeconds)
         return
       }
     }
-  }, [videoElement, tracks])
+  }, [player, tracks])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -185,82 +210,111 @@ export function PlayerPage() {
   const hasTracks = Boolean(tracks.en || tracks.ru)
 
   return (
-    <div className="player-page">
-      <section className="source-panel" aria-label="Источники воспроизведения">
-        <FilePicker
-          label="Выбрать видео"
-          accept="video/*,.mkv,.avi,.mov,.mp4,.webm"
-          fileName={videoFileName}
-          onFileSelected={handleVideoSelected}
-        />
-        <FilePicker
-          label="Субтитры EN"
-          accept=".srt,.vtt"
-          fileName={tracks.en?.fileName ?? null}
-          detail={tracks.en ? `${tracks.en.cues.length} реплик` : 'SRT или VTT'}
-          error={trackErrors.en}
-          onFileSelected={(file) => void handleSubtitleSelected('en', file)}
-        />
-        <FilePicker
-          label="Субтитры RU"
-          accept=".srt,.vtt"
-          fileName={tracks.ru?.fileName ?? null}
-          detail={tracks.ru ? `${tracks.ru.cues.length} реплик` : 'SRT или VTT'}
-          error={trackErrors.ru}
-          onFileSelected={(file) => void handleSubtitleSelected('ru', file)}
-        />
-      </section>
-
-      <section className="player-stage" aria-label="Видеоплеер">
-        {videoUrl ? (
-          <video
-            ref={setVideoElement}
-            className="player-video"
-            src={videoUrl}
-            controls
-            preload="metadata"
+    <div className="player-page mx-auto flex w-full max-w-6xl flex-col gap-4">
+      <Card className="source-panel" aria-label="Источники воспроизведения">
+        <CardContent className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+          <FilePicker
+            label="Выбрать видео"
+            kind="video"
+            accept="video/*,.mkv,.avi,.mov,.mp4,.webm"
+            fileName={videoFileName}
+            onFileSelected={handleVideoSelected}
           />
+          <FilePicker
+            label="Субтитры EN"
+            accept=".srt,.vtt"
+            fileName={tracks.en?.fileName ?? null}
+            detail={tracks.en ? `${tracks.en.cues.length} реплик` : 'SRT или VTT'}
+            error={trackErrors.en}
+            onFileSelected={(file) => void handleSubtitleSelected('en', file)}
+          />
+          <FilePicker
+            label="Субтитры RU"
+            accept=".srt,.vtt"
+            fileName={tracks.ru?.fileName ?? null}
+            detail={tracks.ru ? `${tracks.ru.cues.length} реплик` : 'SRT или VTT'}
+            error={trackErrors.ru}
+            onFileSelected={(file) => void handleSubtitleSelected('ru', file)}
+          />
+        </CardContent>
+      </Card>
+
+      <section className="player-stage w-full" aria-label="Видеоплеер">
+        {videoSource ? (
+          <MediaPlayer
+            ref={setPlayer}
+            src={videoSource}
+            title={videoFileName ?? 'EnSub Player'}
+            preload="metadata"
+            playsInline
+            className="player-video w-full overflow-hidden rounded-xl ring-1 ring-foreground/10"
+            onError={(detail) =>
+              setVideoError(
+                detail.message ||
+                  'Браузер не смог воспроизвести этот видеофайл (проверьте кодек).',
+              )
+            }
+          >
+            <MediaProvider />
+            <SubtitleOverlay
+              enTrack={tracks.en}
+              ruTrack={tracks.ru}
+              onWordClick={handleWordClick}
+            />
+            {selectedWord !== null ? (
+              <WordCard
+                word={selectedWord}
+                subtitlePosition={subtitlePosition}
+                onClose={handleCloseCard}
+              />
+            ) : null}
+            <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" />
+          </MediaPlayer>
         ) : (
-          <div className="player-placeholder">
-            <p className="player-placeholder__title">EnSub Player</p>
-            <p>Выберите локальный видеофайл и две дорожки субтитров (EN и RU).</p>
+          <div className="player-placeholder flex aspect-video max-h-[74vh] w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 p-8 text-center">
+            <Film className="size-10 text-muted-foreground/50" />
+            <p className="m-0 text-lg font-medium text-foreground">EnSub Player</p>
+            <p className="m-0 max-w-md text-sm text-muted-foreground">
+              Выберите локальный видеофайл и две дорожки субтитров (EN и RU), чтобы
+              начать просмотр.
+            </p>
           </div>
         )}
-        {videoUrl ? (
-          <SubtitleOverlay
-            video={videoElement}
-            enTrack={tracks.en}
-            ruTrack={tracks.ru}
-            onWordClick={handleWordClick}
-          />
-        ) : null}
-        {selectedWord !== null ? (
-          <WordCard
-            word={selectedWord}
-            subtitlePosition={subtitlePosition}
-            onClose={handleCloseCard}
-          />
+        {videoError ? (
+          <p className="mt-2 text-sm text-destructive" role="alert">
+            {videoError}
+          </p>
         ) : null}
       </section>
 
-      <div className="player-toolbar">
-        <button
+      <div className="player-toolbar flex flex-wrap items-center gap-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              className="repeat-cue-button"
+              onClick={repeatCurrentCue}
+              disabled={!videoSource || !hasTracks}
+            >
+              <Repeat1 data-icon="inline-start" />
+              Повторить реплику
+              <kbd className="ml-1 rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[10px] leading-none">
+                R
+              </kbd>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Переход к началу текущей реплики (клавиша R)</TooltipContent>
+        </Tooltip>
+        <Button
           type="button"
-          className="button button--primary"
-          onClick={repeatCurrentCue}
-          disabled={!videoUrl || !hasTracks}
-          title="Переход к началу текущей реплики (клавиша R)"
-        >
-          ↺ Повторить реплику <kbd>R</kbd>
-        </button>
-        <button
-          type="button"
-          className="button button--secondary"
+          variant="outline"
+          className="settings-toggle-button"
           aria-expanded={settingsOpen}
           onClick={() => setSettingsOpen((open) => !open)}
         >
+          <Settings2 data-icon="inline-start" />
           {settingsOpen ? 'Скрыть настройки' : 'Настройки субтитров'}
-        </button>
+        </Button>
       </div>
 
       {settingsOpen ? <SubtitleSettingsPanel /> : null}
