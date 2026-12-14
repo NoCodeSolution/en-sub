@@ -10,7 +10,8 @@
   `catalog`, `media`, `subtitle`, `dictionary`, `viewing`, `favorites`),
   Spring Web / Security / Data JPA, Flyway.
 - **Frontend:** React + TypeScript + Vite, React Router, TanStack Query,
-  Zustand, HTML5 Video (+ hls.js при необходимости).
+  Zustand, **Vidstack Player** (UI плеера), **Tailwind CSS + shadcn/ui**
+  (стилизация сайта), hls.js при необходимости.
 - **Хранение:** PostgreSQL 16; файлы субтитров — в файловой системе;
   медиатека — локальные папки, раздача backend'ом (Range).
 - **Инфраструктура:** Docker Compose, Nginx, LibreTranslate/Argos
@@ -44,6 +45,9 @@
   таблицы, старые данные сохрани, добавь откат.**
 - [rules/orchestration.md](rules/orchestration.md) — регламент
   оркестратора и трёх сабагентов.
+- [rules/git-workflow.md](rules/git-workflow.md) — **разработка в
+  feature-ветках, интеграция rebase'ом на main; прямых коммитов в main
+  нет; push на удалённый — только по команде пользователя.**
 
 ## Структура репозитория
 
