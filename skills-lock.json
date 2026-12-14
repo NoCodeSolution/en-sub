@@ -1,0 +1,26 @@
+{
+  "skills": {
+    "grill-me": {
+      "commit": "7dd7987c1ed67ba8703b93955830fc755546ec21",
+      "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grilling": {
+      "commit": "7dd7987c1ed67ba8703b93955830fc755546ec21",
+      "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "stack-architect": {
+      "commit": "cd8a0a248eafe4f347a35fc4a3dce0eb3a77d29a",
+      "computedHash": "4af203a58136f0f5dc7e32f90f31e3df9b76130aa8ee93c78728a7913682373f",
+      "skillPath": "skills/stack-architect/SKILL.md",
+      "source": "ciago-labs/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

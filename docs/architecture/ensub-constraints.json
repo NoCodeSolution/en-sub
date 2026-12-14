@@ -1,0 +1,22 @@
+{
+  "product_type": "personal_media_language_learning_tool",
+  "product_complexity": "medium",
+  "expected_concurrent_users": 5,
+  "expected_rps": 5,
+  "read_write_ratio": "90:10",
+  "api_traffic_pattern": "diurnal_burst_3x",
+  "data_storage_gb": 5,
+  "monthly_data_growth_gb": 1,
+  "p95_latency_ms": 150,
+  "availability_sla_pct": 99.0,
+  "monthly_budget_usd": 15.0,
+  "deployment_region": "eu-central-1",
+  "team_size": 1,
+  "team_experience": "java_spring_typescript_postgres",
+  "maintenance_capacity": "low_ops_overhead",
+  "compliance_requirements": [
+    "personal_data_basic"
+  ],
+  "rpo_minutes": 1440,
+  "rto_minutes": 60
+}

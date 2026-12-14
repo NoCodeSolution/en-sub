@@ -1,0 +1,30 @@
+{
+  "backend_runtime": "java",
+  "runtime_label": "Java 21 LTS (Eclipse Temurin JVM)",
+  "backend_framework": "Spring Boot 3 (Spring Web + Spring Data JPA)",
+  "frontend_framework": "React 19 + TanStack Start / Vite + Tailwind CSS",
+  "database": "postgresql-16",
+  "cache_strategy": "in_process",
+  "redis_enabled": false,
+  "queue_strategy": "postgres_skip_locked",
+  "authentication": "stateless_jwt_httponly_cookie",
+  "object_storage": "s3_compatible",
+  "reverse_proxy": "caddy-2",
+  "deployment": "docker_compose",
+  "healthcheck_strategy": {
+    "endpoint": "/healthz",
+    "port": 8080,
+    "probe_command": [
+      "wget",
+      "-q",
+      "-O",
+      "/dev/null",
+      "http://127.0.0.1:8080/healthz"
+    ],
+    "entrypoint": [
+      "java",
+      "-jar",
+      "/app/app.jar"
+    ]
+  }
+}

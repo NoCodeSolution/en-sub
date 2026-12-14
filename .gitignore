@@ -1,0 +1,19 @@
+# secrets
+.env
+
+# build artifacts
+backend/target/
+frontend/dist/
+frontend/node_modules/
+
+# backups
+backups/
+
+# logs
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
