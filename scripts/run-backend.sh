@@ -13,8 +13,8 @@ if [ -f "$ROOT/.env" ]; then
   set -a; . "$ROOT/.env"; set +a
 fi
 export DATABASE_HOST="${DATABASE_HOST:-localhost}" DATABASE_PORT="${DATABASE_PORT:-5432}"
-export DATABASE_NAME="${DATABASE_NAME:-ensub}" DATABASE_USER="${DATABASE_USER:-ensub}"
-export DATABASE_PASSWORD="${DATABASE_PASSWORD:-ensub}"
+export DATABASE_NAME="${DATABASE_NAME:-${POSTGRES_DB:-ensub}}" DATABASE_USER="${DATABASE_USER:-${POSTGRES_USER:-ensub}}"
+export DATABASE_PASSWORD="${DATABASE_PASSWORD:-${POSTGRES_PASSWORD:-ensub}}"
 export SUBTITLES_STORAGE_DIR="${SUBTITLES_STORAGE_DIR:-$ROOT/data/subtitles}"
 nohup java -jar "$JAR" > /tmp/ensub-app.log 2>&1 &
 echo $! > /tmp/ensub-app.pid

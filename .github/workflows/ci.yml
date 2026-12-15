@@ -29,11 +29,11 @@ jobs:
       - name: Verify Flyway V1 migration + rollback on clean PostgreSQL
         run: |
           PSQL="psql postgresql://ensub:ensub@localhost:5432/ensub -v ON_ERROR_STOP=1"
-          $PSQL -q -f src/main/resources/db/migration/V1__init.sql
+          $PSQL -q -1 -f src/main/resources/db/migration/V1__init.sql
           $PSQL -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" | grep -q "^16$"
-          $PSQL -q -f src/main/resources/db/rollback/V1__init.rollback.sql
+          $PSQL -q -1 -f src/main/resources/db/rollback/V1__init.rollback.sql
           $PSQL -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'" | grep -q "^0$"
-          $PSQL -q -f src/main/resources/db/migration/V1__init.sql
+          $PSQL -q -1 -f src/main/resources/db/migration/V1__init.sql
           echo "V1 apply + rollback + re-apply OK"
 
   frontend:

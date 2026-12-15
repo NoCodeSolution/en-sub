@@ -45,3 +45,17 @@ docker system df
 docker compose exec postgres psql -U ensub -d ensub -c \
   "SELECT pg_size_pretty(pg_database_size('ensub'));"
 ```
+
+## 6. Сброс dev-схемы после правки V1 (только до первого пользователя)
+
+Если V1__init.sql отредактирован (допустимо до первого реального
+пользователя, см. rules/database.md), а dev-БД уже содержит старую
+версию, Flyway упадёт с `Migration checksum mismatch`. Сброс dev-схемы:
+
+```bash
+PSQL="psql postgresql://ensub:ensub@localhost:5432/ensub -v ON_ERROR_STOP=1"
+$PSQL -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO ensub; GRANT ALL ON SCHEMA public TO public;"
+# Дальше backend применит актуальную V1 при старте.
+```
+
+На боевой базе с данными это НЕ выполнять — только новые миграции V2+.

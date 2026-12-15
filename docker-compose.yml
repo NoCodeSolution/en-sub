@@ -40,7 +40,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - subtitle_data:/app/data/subtitles
-      - ${MEDIA_LIBRARY_PATH:-./media}:/media:ro
+      - ${MEDIA_LIBRARY_PATH:-./media}:/media:rw
     depends_on:
       postgres:
         condition: service_healthy
