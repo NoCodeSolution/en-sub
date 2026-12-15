@@ -14,6 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class SidecarTrackRegistry {
@@ -37,6 +39,11 @@ public class SidecarTrackRegistry {
     public MediaSourceItemEntity loadItem(long fileId) {
         return itemRepository.findDetailedByIdAndMediaSourceCode(fileId, MediaSourceEntity.LOCAL_CODE)
                 .orElseThrow(() -> new SubtitleNotFoundException("Media file not found: " + fileId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<MediaSourceItemEntity> findFolderItems(long folderId) {
+        return itemRepository.findByLibraryFolderId(folderId);
     }
 
     @Transactional(readOnly = true)
@@ -80,15 +87,35 @@ public class SidecarTrackRegistry {
         if (tracks.isEmpty()) {
             return;
         }
+        List<String> storageKeys = tracks.stream()
+                .filter(track -> track.getMediaItem() == null && track.getEpisode() == null)
+                .map(SubtitleTrackEntity::getStorageKey)
+                .toList();
         trackRepository.deleteAll(tracks);
-        for (SubtitleTrackEntity track : tracks) {
-            if (track.getMediaItem() == null && track.getEpisode() == null) {
-                try {
-                    storage.delete(track.getStorageKey());
-                } catch (RuntimeException e) {
-                    log.warn("Failed to delete sidecar storage file {} for track {}", track.getStorageKey(), track.getId(), e);
+        deleteStorageAfterCommit(storageKeys);
+    }
+
+    private void deleteStorageAfterCommit(List<String> storageKeys) {
+        if (storageKeys.isEmpty()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    storageKeys.forEach(SidecarTrackRegistry.this::deleteStorageQuietly);
                 }
-            }
+            });
+        } else {
+            storageKeys.forEach(this::deleteStorageQuietly);
+        }
+    }
+
+    private void deleteStorageQuietly(String storageKey) {
+        try {
+            storage.delete(storageKey);
+        } catch (RuntimeException e) {
+            log.warn("Failed to delete sidecar storage file {}", storageKey, e);
         }
     }
 

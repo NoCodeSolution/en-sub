@@ -3,7 +3,7 @@ package com.ensub.media.api;
 import com.ensub.media.api.dto.CreateLibraryFolderRequest;
 import com.ensub.media.api.dto.LibraryFolderResponse;
 import com.ensub.media.api.dto.MediaFilePageResponse;
-import com.ensub.media.api.dto.MediaFileResponse;
+import com.ensub.media.api.dto.LibraryUploadResponse;
 import com.ensub.media.api.dto.ScanResultResponse;
 import com.ensub.media.service.LibraryFolderService;
 import com.ensub.media.service.LibraryUploadService;
@@ -93,15 +93,20 @@ public class LibraryController {
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<MediaFileResponse> upload(
+    public ResponseEntity<LibraryUploadResponse> upload(
             @RequestParam("file") MultipartFile file,
             @RequestParam("folderId") long folderId,
             @RequestParam(value = "subdir", required = false) String subdir) {
         LibraryUploadService.UploadOutcome outcome = uploadService.upload(file, folderId, subdir);
+        LibraryUploadResponse body = outcome.response();
         if (!outcome.created()) {
-            return ResponseEntity.ok(outcome.file());
+            return ResponseEntity.ok(body);
         }
-        URI location = URI.create("/api/library/files/" + outcome.file().id() + "/stream");
-        return ResponseEntity.created(location).body(outcome.file());
+        String location = body.fileId() != null
+                ? (body.videoFileId() != null && body.fileType().equals("VIDEO")
+                        ? "/api/library/files/" + body.fileId() + "/stream"
+                        : "/api/library/files/" + body.fileId() + "/subtitles")
+                : "/api/library/folders";
+        return ResponseEntity.created(URI.create(location)).body(body);
     }
 }

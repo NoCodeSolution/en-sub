@@ -163,7 +163,7 @@ class MediaScannerTest {
 
         assertThat(result).isEqualTo(new ScanResult(1, 0, 1, 0));
         assertThat(item.getFileSize()).isEqualTo(25L);
-        assertThat(item.getFileModifiedAt()).isEqualTo(newMtime);
+        assertThat(item.getFileModifiedAt()).isEqualTo(newMtime.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         assertThat(item.getMatchStatus()).isEqualTo(MatchStatus.PENDING);
         assertThat(item.getMediaItem()).isNull();
     }
@@ -194,6 +194,27 @@ class MediaScannerTest {
         assertThat(confirmed.getMatchStatus()).isEqualTo(MatchStatus.CONFIRMED);
         assertThat(confirmed.getMediaItem()).isSameAs(mediaItem);
         verify(deletionListener).beforeItemsDeleted(List.of(pending.getId()));
+    }
+
+    @Test
+    void rescanDoesNotInvalidateConfirmedWhenTimestampHasSubMicrosecondPrecision() throws Exception {
+        Path video = Files.write(tempDir.resolve("a.mp4"), new byte[10]);
+        Instant ntfsMtime = Instant.ofEpochSecond(1_800_000_000L, 123_456_789L);
+        Files.setLastModifiedTime(video, FileTime.from(ntfsMtime));
+
+        scanner.scanFolder(folder);
+        MediaSourceItemEntity item = store.get(0);
+        assertThat(item.getFileModifiedAt().getNano() % 1000).isZero();
+
+        Field mtimeField = MediaSourceItemEntity.class.getDeclaredField("fileModifiedAt");
+        mtimeField.setAccessible(true);
+        mtimeField.set(item, Instant.ofEpochSecond(1_800_000_000L, 123_456_700L));
+        item.confirmMatch(mock(MediaItemEntity.class), null);
+
+        ScanResult result = scanner.scanFolder(folder);
+
+        assertThat(result).isEqualTo(new ScanResult(1, 0, 0, 0));
+        assertThat(item.getMatchStatus()).isEqualTo(MatchStatus.CONFIRMED);
     }
 
     @Test

@@ -44,8 +44,8 @@ public class SubtitleController {
             @PathVariable long trackId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        SubtitleTrackService.SubtitleContent content = trackService.getContent(trackId);
-        String etag = content.checksum() != null ? "\"" + content.checksum() + "\"" : null;
+        SubtitleTrackService.SubtitleTrackMetadata metadata = trackService.getMetadata(trackId);
+        String etag = metadata.checksum() != null ? "\"" + metadata.checksum() + "\"" : null;
 
         if (etag != null && new ServletWebRequest(request, response).checkNotModified(etag)) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -53,12 +53,13 @@ public class SubtitleController {
                     .eTag(etag)
                     .build();
         }
+        byte[] content = trackService.loadContent(metadata);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/vtt; charset=UTF-8"))
                 .header(HttpHeaders.CACHE_CONTROL, "private")
                 .eTag(etag)
-                .contentLength(content.content().length)
-                .body(content.content());
+                .contentLength(content.length)
+                .body(content);
     }
 
     @PostMapping(value = "/api/subtitles/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

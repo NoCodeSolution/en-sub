@@ -1,6 +1,7 @@
 package com.ensub.subtitle.api;
 
 import com.ensub.media.exception.InvalidRequestException;
+import com.ensub.media.exception.PayloadTooLargeException;
 import com.ensub.media.exception.ResourceNotFoundException;
 import com.ensub.subtitle.exception.InvalidSubtitleException;
 import com.ensub.subtitle.exception.SubtitleConflictException;
@@ -40,9 +41,8 @@ public class SubtitleExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ProblemDetail handlePayloadTooLarge(MaxUploadSizeExceededException ex) {
-        return ProblemDetail.forStatusAndDetail(
-                HttpStatus.PAYLOAD_TOO_LARGE, "Subtitle file exceeds maximum size of 10 MB");
+    @ExceptionHandler({PayloadTooLargeException.class, MaxUploadSizeExceededException.class})
+    public ProblemDetail handlePayloadTooLarge(Exception ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, ex.getMessage());
     }
 }

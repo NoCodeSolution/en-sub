@@ -74,9 +74,13 @@ public class MediaSourceItemEntity {
         item.libraryFolder = libraryFolder;
         item.localPath = localPath;
         item.fileSize = fileSize;
-        item.fileModifiedAt = fileModifiedAt;
+        item.fileModifiedAt = truncateToMicros(fileModifiedAt);
         item.matchStatus = MatchStatus.PENDING;
         return item;
+    }
+
+    public static Instant truncateToMicros(Instant instant) {
+        return instant == null ? null : instant.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }
 
     @PrePersist
@@ -90,7 +94,8 @@ public class MediaSourceItemEntity {
     }
 
     public boolean hasSameFileMetadata(long size, Instant modifiedAt) {
-        return Objects.equals(fileSize, size) && Objects.equals(fileModifiedAt, modifiedAt);
+        return Objects.equals(fileSize, size)
+                && Objects.equals(truncateToMicros(fileModifiedAt), truncateToMicros(modifiedAt));
     }
 
     public boolean applyFileChange(long size, Instant modifiedAt) {
@@ -98,7 +103,7 @@ public class MediaSourceItemEntity {
             return false;
         }
         this.fileSize = size;
-        this.fileModifiedAt = modifiedAt;
+        this.fileModifiedAt = truncateToMicros(modifiedAt);
         if (this.matchStatus != MatchStatus.PENDING) {
             this.matchStatus = MatchStatus.PENDING;
             this.mediaItem = null;

@@ -57,6 +57,7 @@ class SubtitleControllerTest {
 
     private final List<SubtitleTrackEntity> store = new ArrayList<>();
     private SidecarSubtitleScanner sidecarScanner;
+    private com.ensub.subtitle.service.SubtitleStorage storage;
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -107,8 +108,8 @@ class SubtitleControllerTest {
             return null;
         }).when(trackRepository).delete(any(SubtitleTrackEntity.class));
 
-        FileSystemSubtitleStorage storage = new FileSystemSubtitleStorage(tempDir.resolve("subs").toString());
-        storage.init();
+        storage = org.mockito.Mockito.spy(new FileSystemSubtitleStorage(tempDir.resolve("subs").toString()));
+        ((FileSystemSubtitleStorage) storage).init();
         SidecarTrackRegistry sidecarRegistry = new SidecarTrackRegistry(itemRepository, trackRepository, storage);
         SubtitleTrackService trackService = new SubtitleTrackService(
                 trackRepository,
@@ -161,11 +162,13 @@ class SubtitleControllerTest {
                 .andExpect(content().string("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n"))
                 .andReturn().getResponse().getHeader("ETag");
 
+        org.mockito.Mockito.clearInvocations(storage);
         mockMvc.perform(get("/api/subtitles/1/content").header(HttpHeaders.IF_NONE_MATCH, etag))
                 .andExpect(status().isNotModified())
                 .andExpect(header().string("Cache-Control", "private"))
                 .andExpect(header().string("ETag", etag))
                 .andExpect(content().string(""));
+        org.mockito.Mockito.verify(storage, org.mockito.Mockito.never()).load(any());
 
         mockMvc.perform(get("/api/subtitles/1/content").header(HttpHeaders.IF_NONE_MATCH, "\"other\""))
                 .andExpect(status().isOk());

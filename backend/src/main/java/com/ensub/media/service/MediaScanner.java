@@ -46,13 +46,23 @@ public class MediaScanner {
     }
 
     public void indexSidecars(List<Long> itemIds) {
-        sidecarIndexer.ifAvailable(indexer -> {
+        forEachSidecarIndexer(indexer -> {
             for (Long itemId : itemIds) {
                 try {
                     indexer.indexSidecars(itemId);
                 } catch (Exception e) {
                     log.warn("Failed to index sidecar subtitles for media source item {}", itemId, e);
                 }
+            }
+        });
+    }
+
+    public void forEachSidecarIndexer(java.util.function.Consumer<MediaItemSidecarIndexer> action) {
+        sidecarIndexer.ifAvailable(indexer -> {
+            try {
+                action.accept(indexer);
+            } catch (Exception e) {
+                log.warn("Sidecar indexing callback failed", e);
             }
         });
     }

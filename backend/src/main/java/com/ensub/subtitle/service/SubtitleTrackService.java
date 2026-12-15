@@ -116,11 +116,14 @@ public class SubtitleTrackService {
     }
 
     @Transactional(readOnly = true)
-    public SubtitleContent getContent(long trackId) {
+    public SubtitleTrackMetadata getMetadata(long trackId) {
         SubtitleTrackEntity track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new SubtitleNotFoundException("Subtitle track not found: " + trackId));
-        byte[] content = storage.load(track.getStorageKey());
-        return new SubtitleContent(track.getId(), track.getChecksum(), content);
+        return new SubtitleTrackMetadata(track.getId(), track.getChecksum(), track.getStorageKey());
+    }
+
+    public byte[] loadContent(SubtitleTrackMetadata metadata) {
+        return storage.load(metadata.storageKey());
     }
 
     @Transactional
@@ -135,6 +138,6 @@ public class SubtitleTrackService {
         }
     }
 
-    public record SubtitleContent(long trackId, String checksum, byte[] content) {
+    public record SubtitleTrackMetadata(long trackId, String checksum, String storageKey) {
     }
 }

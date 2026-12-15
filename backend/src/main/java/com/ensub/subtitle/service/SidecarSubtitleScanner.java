@@ -98,8 +98,37 @@ public class SidecarSubtitleScanner implements MediaItemSidecarIndexer, MediaSou
     }
 
     @Override
+    public Long indexSidecarsForUploadedSubtitle(long libraryFolderId, String subtitleLocalPath) {
+        String subtitleName = fileNameOf(subtitleLocalPath);
+        String parent = parentOf(subtitleLocalPath);
+        Long matchedVideoId = null;
+        for (MediaSourceItemEntity video : registry.findFolderItems(libraryFolderId)) {
+            if (video.getLocalPath() == null
+                    || !parent.equals(parentOf(video.getLocalPath()))
+                    || sidecarMatcher.matchLanguage(fileNameOf(video.getLocalPath()), subtitleName, null).isEmpty()) {
+                continue;
+            }
+            if (matchedVideoId == null) {
+                matchedVideoId = video.getId();
+            }
+            indexSidecars(video.getId());
+        }
+        return matchedVideoId;
+    }
+
+    @Override
     public void beforeItemsDeleted(Collection<Long> mediaSourceItemIds) {
         registry.deleteByMediaSourceItemIds(mediaSourceItemIds);
+    }
+
+    private static String fileNameOf(String localPath) {
+        int slash = localPath.lastIndexOf('/');
+        return slash >= 0 ? localPath.substring(slash + 1) : localPath;
+    }
+
+    private static String parentOf(String localPath) {
+        int slash = localPath.lastIndexOf('/');
+        return slash >= 0 ? localPath.substring(0, slash) : "";
     }
 
     private List<Path> listSidecarCandidates(Path videoDir, String videoName, String defaultLanguage) {

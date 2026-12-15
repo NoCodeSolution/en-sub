@@ -75,6 +75,25 @@ class LibraryPathGuardTest {
     }
 
     @Test
+    void checksSymlinkedAncestorBeforeCreatingSubdirectoriesOutside() throws IOException {
+        Path outsideDir = outsideSecret.getParent();
+        Path link = library.resolve("escape");
+        try {
+            Files.createSymbolicLink(link, outsideDir);
+        } catch (UnsupportedOperationException | SecurityException | IOException e) {
+            return;
+        }
+
+        try {
+            assertThatThrownBy(() -> guard.resolveOrCreateDirectoryInside(library, "escape/new-sub"))
+                    .isInstanceOf(InvalidRequestException.class);
+            assertThat(outsideDir.resolve("new-sub")).doesNotExist();
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
+
+    @Test
     void detectsOverlappingFoldersWithoutConfusingSiblingPrefixes() {
         assertThat(guard.overlaps(library, library.resolve("sub"))).isTrue();
         assertThat(guard.overlaps(library, outsideSecret.getParent())).isFalse();

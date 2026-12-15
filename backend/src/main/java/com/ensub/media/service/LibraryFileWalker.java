@@ -45,7 +45,8 @@ public class LibraryFileWalker {
                             files.add(new ScannedVideoFile(
                                     toLocalPath(realRoot, file),
                                     attrs.size(),
-                                    attrs.lastModifiedTime().toInstant()));
+                                    attrs.lastModifiedTime().toInstant()
+                                            .truncatedTo(java.time.temporal.ChronoUnit.MICROS)));
                         }
                         return FileVisitResult.CONTINUE;
                     }

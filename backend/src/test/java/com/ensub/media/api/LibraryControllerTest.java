@@ -117,7 +117,7 @@ class LibraryControllerTest {
                 });
 
         LibraryUploadService uploadService = new LibraryUploadService(
-                folderRepository, pathGuard, reconciler, mediaScanner, DataSize.ofGigabytes(20));
+                folderRepository, pathGuard, reconciler, mediaScanner, DataSize.ofGigabytes(20), DataSize.ofBytes(2));
         LibraryController controller = new LibraryController(
                 new LibraryFolderService(folderRepository, sourceRepository, itemRepository, pathGuard, mediaScanner, reconciler),
                 new MediaFileService(itemRepository),
@@ -187,7 +187,8 @@ class LibraryControllerTest {
                         .param("subdir", "Movies"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/library/files/9/stream"))
-                .andExpect(jsonPath("$.id").value(9))
+                .andExpect(jsonPath("$.fileId").value(9))
+                .andExpect(jsonPath("$.fileType").value("VIDEO"))
                 .andExpect(jsonPath("$.localPath").value("Movies/Uploaded.mp4"));
         org.assertj.core.api.Assertions.assertThat(tempDir.resolve("Movies/Uploaded.mp4")).exists();
 
@@ -202,6 +203,12 @@ class LibraryControllerTest {
                         .file(txt)
                         .param("folderId", "1"))
                 .andExpect(status().isBadRequest());
+
+        MockMultipartFile bigSrt = new MockMultipartFile("file", "a.srt", "text/plain", "toolong".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/library/upload")
+                        .file(bigSrt)
+                        .param("folderId", "1"))
+                .andExpect(status().isPayloadTooLarge());
     }
 
     @Test

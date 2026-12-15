@@ -82,12 +82,24 @@ public class LibraryPathGuard {
         }
         try {
             Path realRoot = folderRoot.toRealPath();
-            Path targetDir = realRoot.resolve(relative.get()).normalize();
-            if (!targetDir.startsWith(realRoot)) {
-                throw new InvalidRequestException("Subdirectory escapes library folder: " + subdir);
+            Path current = realRoot;
+            for (Path segment : relative.get()) {
+                current = current.resolve(segment);
+                if (Files.exists(current, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    if (Files.isSymbolicLink(current)) {
+                        Path realSegment = current.toRealPath();
+                        if (!realSegment.startsWith(realRoot) || !Files.isDirectory(realSegment)) {
+                            throw new InvalidRequestException("Subdirectory escapes library folder: " + subdir);
+                        }
+                        current = realSegment;
+                    } else if (!Files.isDirectory(current)) {
+                        throw new InvalidRequestException("Path segment is not a directory: " + current);
+                    }
+                } else {
+                    Files.createDirectory(current);
+                }
             }
-            Files.createDirectories(targetDir);
-            Path realDir = targetDir.toRealPath();
+            Path realDir = current.toRealPath();
             if (!realDir.startsWith(realRoot) || !Files.isDirectory(realDir) || !Files.isWritable(realDir)) {
                 throw new InvalidRequestException("Subdirectory is not a writable directory inside library: " + subdir);
             }
