@@ -60,8 +60,8 @@ export function SubtitleOverlay({
   return (
     <div
       className={cn(
-        'subtitle-overlay pointer-events-none absolute inset-x-4 z-[5] flex flex-col items-center gap-1.5 sm:inset-x-8',
-        position === 'bottom' ? 'bottom-16' : 'top-5',
+        'subtitle-overlay pointer-events-none absolute inset-x-4 z-30 flex flex-col items-center gap-1.5 sm:inset-x-8',
+        position === 'bottom' ? 'bottom-20 sm:bottom-24' : 'top-5',
       )}
       data-testid="subtitle-overlay"
     >
@@ -77,7 +77,11 @@ export function SubtitleOverlay({
                 className="subtitle-word pointer-events-auto cursor-pointer rounded-[3px] px-px transition-colors duration-100 hover:bg-indigo-500/75 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400"
                 role="button"
                 tabIndex={0}
+                onPointerUp={(event) => {
+                  event.stopPropagation()
+                }}
                 onClick={(event) => {
+                  event.preventDefault()
                   event.stopPropagation()
                   onWordClick(token.text)
                 }}

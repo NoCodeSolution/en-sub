@@ -1,3 +1,5 @@
+import { decodeSubtitleBytes } from './decodeSubtitleText'
+import { SubtitleParseError } from './errors'
 import type {
   SubtitleCue,
   SubtitleFormat,
@@ -5,12 +7,7 @@ import type {
   SubtitleTrack,
 } from './types'
 
-export class SubtitleParseError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'SubtitleParseError'
-  }
-}
+export { SubtitleParseError } from './errors'
 
 interface CueTiming {
   startMs: number
@@ -153,6 +150,27 @@ export function parseSubtitles(
   return cues.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
 }
 
+export function parseSubtitleContent(
+  content: string,
+  fileName: string,
+  language: SubtitleLanguage,
+  formatOverride?: SubtitleFormat,
+): SubtitleTrack {
+  const format = formatOverride ?? detectSubtitleFormat(fileName)
+  if (!format) {
+    throw new SubtitleParseError(
+      `Неподдерживаемый формат «${fileName}». Выберите файл .srt или .vtt.`,
+    )
+  }
+
+  const cues = parseSubtitles(content, format)
+  if (cues.length === 0) {
+    throw new SubtitleParseError(`В файле «${fileName}» не найдено ни одной реплики.`)
+  }
+
+  return { language, fileName, format, cues }
+}
+
 export async function parseSubtitleFile(
   file: File,
   language: SubtitleLanguage,
@@ -164,11 +182,6 @@ export async function parseSubtitleFile(
     )
   }
 
-  const content = await file.text()
-  const cues = parseSubtitles(content, format)
-  if (cues.length === 0) {
-    throw new SubtitleParseError(`В файле «${file.name}» не найдено ни одной реплики.`)
-  }
-
-  return { language, fileName: file.name, format, cues }
+  const content = decodeSubtitleBytes(new Uint8Array(await file.arrayBuffer()))
+  return parseSubtitleContent(content, file.name, language, format)
 }

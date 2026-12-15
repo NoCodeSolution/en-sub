@@ -7,7 +7,7 @@
       "warn",
       {
         "allowConstantExport": true,
-        "allowExportNames": ["buttonVariants", "badgeVariants"]
+        "allowExportNames": ["buttonVariants", "badgeVariants", "tabsListVariants"]
       }
     ]
   }

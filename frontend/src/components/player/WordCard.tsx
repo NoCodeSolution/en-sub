@@ -1,14 +1,16 @@
+import { useMediaPlayer } from '@vidstack/react'
 import { Volume2, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
 import {
   Tooltip,
@@ -33,6 +35,8 @@ function pickEnglishVoice(): SpeechSynthesisVoice | undefined {
 }
 
 export function WordCard({ word, subtitlePosition, onClose }: WordCardProps) {
+  const player = useMediaPlayer()
+  const portalContainer = player?.el ?? null
   const speechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window
 
@@ -60,67 +64,84 @@ export function WordCard({ word, subtitlePosition, onClose }: WordCardProps) {
   }
 
   return (
-    <Card
-      role="dialog"
-      aria-label={`Карточка слова ${word}`}
-      className={cn(
-        'word-card absolute right-4 z-20 w-80 max-w-[calc(100%-2rem)] gap-3 border-border/80 bg-popover/95 py-4 shadow-2xl backdrop-blur-sm',
-        subtitlePosition === 'bottom' ? 'top-4' : 'bottom-20',
-      )}
+    <Dialog
+      open
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose()
+        }
+      }}
     >
-      <CardHeader className="px-4">
-        <CardTitle className="word-card__word text-2xl font-semibold break-words">
-          {word}
-        </CardTitle>
-        <CardAction>
+      <DialogContent
+        container={portalContainer}
+        showOverlay={false}
+        showCloseButton={false}
+        className={cn(
+          'word-card absolute right-4 left-auto z-40 w-80 max-w-[calc(100%-2rem)] translate-x-0 translate-y-0 gap-3 border-border/80 bg-popover/95 p-4 shadow-2xl backdrop-blur-sm sm:max-w-sm',
+          subtitlePosition === 'bottom' ? 'top-4 bottom-auto' : 'top-auto bottom-24',
+        )}
+      >
+        <DialogHeader className="flex-row items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <DialogTitle className="word-card__word text-2xl font-semibold break-words">
+              {word}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Карточка слова: произношение и перевод
+            </DialogDescription>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DialogClose asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="word-card__close shrink-0 text-muted-foreground"
+                  aria-label="Закрыть карточку"
+                >
+                  <X />
+                </Button>
+              </DialogClose>
+            </TooltipTrigger>
+            <TooltipContent container={portalContainer} side="left" sideOffset={6}>
+              Закрыть (Esc)
+            </TooltipContent>
+          </Tooltip>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="word-card__close text-muted-foreground"
-                aria-label="Закрыть карточку"
-                onClick={onClose}
+                variant="secondary"
+                size="sm"
+                className="word-card__speak self-start"
+                onClick={handleSpeak}
+                disabled={!speechSupported}
               >
-                <X />
+                <Volume2 data-icon="inline-start" />
+                Озвучить (en-US)
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Закрыть (Esc)</TooltipContent>
+            <TooltipContent container={portalContainer} side="bottom" sideOffset={6}>
+              {speechSupported
+                ? 'Произношение через SpeechSynthesis (en-US)'
+                : 'SpeechSynthesis не поддерживается в этом браузере'}
+            </TooltipContent>
           </Tooltip>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 px-4">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="word-card__speak self-start"
-              onClick={handleSpeak}
-              disabled={!speechSupported}
-            >
-              <Volume2 data-icon="inline-start" />
-              Озвучить (en-US)
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {speechSupported
-              ? 'Произношение через SpeechSynthesis (en-US)'
-              : 'SpeechSynthesis не поддерживается в этом браузере'}
-          </TooltipContent>
-        </Tooltip>
-        <Separator />
-        <div className="flex flex-col gap-1.5">
-          <Badge variant="outline" className="text-[10px] tracking-wider uppercase">
-            Перевод
-          </Badge>
-          <p className="word-card__translation-placeholder m-0 text-sm text-muted-foreground">
-            Перевод появится в этапе 3
-          </p>
+          <Separator />
+          <div className="flex flex-col gap-1.5">
+            <Badge variant="outline" className="text-[10px] tracking-wider uppercase">
+              Перевод
+            </Badge>
+            <p className="word-card__translation-placeholder m-0 text-sm text-muted-foreground">
+              Перевод появится в этапе 3
+            </p>
+          </div>
         </div>
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   )
 }
