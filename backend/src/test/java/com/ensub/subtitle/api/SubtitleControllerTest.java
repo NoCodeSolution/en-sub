@@ -1,5 +1,7 @@
 package com.ensub.subtitle.api;
 
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.blankOrNullString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -15,13 +17,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ensub.media.domain.EpisodeEntity;
 import com.ensub.media.domain.MediaItemEntity;
+import com.ensub.media.domain.MediaSourceEntity;
+import com.ensub.media.domain.MediaSourceItemEntity;
 import com.ensub.media.repository.EpisodeRepository;
 import com.ensub.media.repository.MediaItemRepository;
+import com.ensub.media.repository.MediaSourceItemRepository;
 import com.ensub.subtitle.api.dto.SubtitleTrackResponse;
 import com.ensub.subtitle.domain.SubtitleTrackEntity;
 import com.ensub.subtitle.repository.SubtitleTrackRepository;
 import com.ensub.subtitle.service.FileSystemSubtitleStorage;
 import com.ensub.subtitle.service.SidecarSubtitleScanner;
+import com.ensub.subtitle.service.SidecarTrackRegistry;
 import com.ensub.subtitle.service.SrtToVttConverter;
 import com.ensub.subtitle.service.SubtitleTrackService;
 import com.ensub.subtitle.service.SubtitleUploadValidator;
@@ -36,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -57,6 +64,7 @@ class SubtitleControllerTest {
         SubtitleTrackRepository trackRepository = mock(SubtitleTrackRepository.class);
         MediaItemRepository mediaItemRepository = mock(MediaItemRepository.class);
         EpisodeRepository episodeRepository = mock(EpisodeRepository.class);
+        MediaSourceItemRepository itemRepository = mock(MediaSourceItemRepository.class);
         sidecarScanner = mock(SidecarSubtitleScanner.class);
 
         MediaItemEntity mediaItem = mock(MediaItemEntity.class);
@@ -69,18 +77,20 @@ class SubtitleControllerTest {
         lenient().when(episodeRepository.existsById(20L)).thenReturn(true);
         lenient().when(episodeRepository.findById(20L)).thenReturn(Optional.of(episode));
 
+        MediaSourceEntity localSource = new MediaSourceEntity(MediaSourceEntity.LOCAL_CODE, "Local Library", "LOCAL");
+        com.ensub.media.domain.LibraryFolderEntity folder =
+                new com.ensub.media.domain.LibraryFolderEntity(localSource, tempDir.toRealPath().toString());
+        MediaSourceItemEntity mediaSourceItem = MediaSourceItemEntity.pendingLocalFile(folder, "Movie.mkv", 10L, null);
+        setId(mediaSourceItem, 7L);
+        lenient().when(itemRepository.findDetailedByIdAndMediaSourceCode(7L, MediaSourceEntity.LOCAL_CODE))
+                .thenReturn(Optional.of(mediaSourceItem));
+
         AtomicLong ids = new AtomicLong(1);
-        lenient().when(trackRepository.save(any(SubtitleTrackEntity.class))).thenAnswer(inv -> {
+        lenient().when(trackRepository.saveAndFlush(any(SubtitleTrackEntity.class))).thenAnswer(inv -> {
             SubtitleTrackEntity entity = inv.getArgument(0);
-            Field idField = SubtitleTrackEntity.class.getDeclaredField("id");
-            idField.setAccessible(true);
-            if (entity.getId() == null) {
-                idField.set(entity, ids.getAndIncrement());
-                Field createdField = SubtitleTrackEntity.class.getDeclaredField("createdAt");
-                createdField.setAccessible(true);
-                createdField.set(entity, Instant.now());
-                store.add(entity);
-            }
+            setId(entity, ids.getAndIncrement());
+            setField(entity, "createdAt", Instant.now());
+            store.add(entity);
             return entity;
         });
         lenient().when(trackRepository.findById(1L)).thenAnswer(inv -> store.stream()
@@ -90,6 +100,8 @@ class SubtitleControllerTest {
                 .thenAnswer(inv -> store.stream().filter(t -> t.getMediaItem() != null).toList());
         lenient().when(trackRepository.findByEpisodeIdOrderByIdAsc(20L))
                 .thenAnswer(inv -> store.stream().filter(t -> t.getEpisode() != null).toList());
+        lenient().when(trackRepository.findByMediaSourceItemIdOrderByIdAsc(7L))
+                .thenAnswer(inv -> store.stream().filter(t -> t.getMediaSourceItem() != null).toList());
         lenient().doAnswer(inv -> {
             store.remove(inv.getArgument(0));
             return null;
@@ -97,17 +109,31 @@ class SubtitleControllerTest {
 
         FileSystemSubtitleStorage storage = new FileSystemSubtitleStorage(tempDir.resolve("subs").toString());
         storage.init();
+        SidecarTrackRegistry sidecarRegistry = new SidecarTrackRegistry(itemRepository, trackRepository, storage);
         SubtitleTrackService trackService = new SubtitleTrackService(
                 trackRepository,
                 mediaItemRepository,
                 episodeRepository,
                 new SubtitleUploadValidator(),
                 new SrtToVttConverter(),
-                storage);
+                storage,
+                sidecarRegistry);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new SubtitleController(trackService), new LibrarySubtitleController(sidecarScanner))
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                        new SubtitleController(trackService),
+                        new LibrarySubtitleController(sidecarScanner, trackService))
                 .setControllerAdvice(new SubtitleExceptionHandler())
                 .build();
+    }
+
+    private static void setId(Object entity, Long id) throws Exception {
+        setField(entity, "id", id);
+    }
+
+    private static void setField(Object entity, String name, Object value) throws Exception {
+        Field field = entity.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(entity, value);
     }
 
     @Test
@@ -127,10 +153,22 @@ class SubtitleControllerTest {
                 .andExpect(jsonPath("$.format").value("VTT"))
                 .andExpect(jsonPath("$.sourceType").value("USER_UPLOAD"));
 
-        mockMvc.perform(get("/api/subtitles/1/content"))
+        String etag = mockMvc.perform(get("/api/subtitles/1/content"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private"))
+                .andExpect(header().string("ETag", not(blankOrNullString())))
                 .andExpect(content().contentType("text/vtt;charset=UTF-8"))
-                .andExpect(content().string("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n"));
+                .andExpect(content().string("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n"))
+                .andReturn().getResponse().getHeader("ETag");
+
+        mockMvc.perform(get("/api/subtitles/1/content").header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified())
+                .andExpect(header().string("Cache-Control", "private"))
+                .andExpect(header().string("ETag", etag))
+                .andExpect(content().string(""));
+
+        mockMvc.perform(get("/api/subtitles/1/content").header(HttpHeaders.IF_NONE_MATCH, "\"other\""))
+                .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/media-items/10/subtitles"))
                 .andExpect(status().isOk())
@@ -158,14 +196,22 @@ class SubtitleControllerTest {
     }
 
     @Test
-    void scanSidecarEndpointReturnsRegisteredTracks() throws Exception {
-        SubtitleTrackResponse track = new SubtitleTrackResponse(
-                5L, 10L, null, "en", "Movie.en.srt", "VTT", "Movie.en.srt", "USER_UPLOAD", null, "abc", false, Instant.now());
-        when(sidecarScanner.scanSidecar(7L, "en")).thenReturn(List.of(track));
+    void sidecarEndpointsListAndScanTracksForMediaSourceItem() throws Exception {
+        SubtitleTrackEntity track = SubtitleTrackEntity.sidecarUpload(
+                null, "en", "Movie.en.srt", "key.vtt", "Movie.en.srt", "abc");
+        SubtitleTrackResponse response = new SubtitleTrackResponse(
+                5L, null, null, 7L, "en", "Movie.en.srt", "VTT", "Movie.en.srt", "USER_UPLOAD", null, "abc", false, Instant.now());
+        when(sidecarScanner.scanSidecar(7L, "en")).thenReturn(List.of(response));
 
         mockMvc.perform(post("/api/library/files/7/subtitles/scan-sidecar").param("language", "en"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(5))
+                .andExpect(jsonPath("$[0].mediaSourceItemId").value(7))
                 .andExpect(jsonPath("$[0].languageCode").value("en"));
+
+        mockMvc.perform(get("/api/library/files/7/subtitles"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+        org.assertj.core.api.Assertions.assertThat(track).isNotNull();
     }
 }

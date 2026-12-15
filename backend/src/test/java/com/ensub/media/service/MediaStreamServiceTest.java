@@ -9,13 +9,11 @@ import com.ensub.media.domain.LibraryFolderEntity;
 import com.ensub.media.domain.MediaSourceEntity;
 import com.ensub.media.domain.MediaSourceItemEntity;
 import com.ensub.media.exception.ResourceNotFoundException;
-import com.ensub.media.repository.LibraryFolderRepository;
 import com.ensub.media.repository.MediaSourceItemRepository;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +29,7 @@ class MediaStreamServiceTest {
     Path tempDir;
 
     private Path libraryRoot;
+    private LibraryFolderEntity folder;
     private MediaSourceItemRepository itemRepository;
     private MediaStreamService streamService;
     private MediaSourceEntity localSource;
@@ -39,19 +38,16 @@ class MediaStreamServiceTest {
     void setUp() throws IOException {
         localSource = new MediaSourceEntity(MediaSourceEntity.LOCAL_CODE, MediaSourceEntity.LOCAL_NAME, "LOCAL");
         libraryRoot = Files.createDirectory(tempDir.resolve("library")).toRealPath();
-        LibraryFolderEntity folder = new LibraryFolderEntity(localSource, libraryRoot.toString());
+        folder = new LibraryFolderEntity(localSource, libraryRoot.toString());
         itemRepository = mock(MediaSourceItemRepository.class);
-        LibraryFolderRepository folderRepository = mock(LibraryFolderRepository.class);
-        when(folderRepository.findByMediaSourceCodeOrderByIdAsc(MediaSourceEntity.LOCAL_CODE))
-                .thenReturn(List.of(folder));
-        streamService = new MediaStreamService(itemRepository, folderRepository, new LibraryPathGuard());
+        streamService = new MediaStreamService(itemRepository, new LibraryPathGuard());
     }
 
     private void registerFile(String localPath) throws IOException {
         Path file = libraryRoot.resolve(localPath);
         MediaSourceItemEntity item = MediaSourceItemEntity.pendingLocalFile(
-                localSource, localPath, Files.size(file), Files.getLastModifiedTime(file).toInstant());
-        when(itemRepository.findByIdAndMediaSourceCode(1L, MediaSourceEntity.LOCAL_CODE))
+                folder, localPath, Files.size(file), Files.getLastModifiedTime(file).toInstant());
+        when(itemRepository.findDetailedByIdAndMediaSourceCode(1L, MediaSourceEntity.LOCAL_CODE))
                 .thenReturn(Optional.of(item));
     }
 
@@ -71,29 +67,45 @@ class MediaStreamServiceTest {
     }
 
     @Test
-    void multiRangeIsCoalescedIntoSingleSpan() throws IOException {
+    void unsortedOverlappingAndAdjacentRangesAreMerged() throws IOException {
+        Files.write(libraryRoot.resolve("video.mp4"), "0123456789".getBytes(StandardCharsets.UTF_8));
+        registerFile("video.mp4");
+
+        ResponseEntity<ResourceRegion> overlapping = streamService.buildRangeResponse(1L, "bytes=6-9,0-5");
+        assertThat(overlapping.getStatusCode()).isEqualTo(HttpStatus.PARTIAL_CONTENT);
+        assertThat(overlapping.getBody()).isNotNull();
+        assertThat(overlapping.getBody().getPosition()).isZero();
+        assertThat(overlapping.getBody().getCount()).isEqualTo(10L);
+
+        ResponseEntity<ResourceRegion> adjacent = streamService.buildRangeResponse(1L, "bytes=4-6,0-3");
+        assertThat(adjacent.getStatusCode()).isEqualTo(HttpStatus.PARTIAL_CONTENT);
+        assertThat(adjacent.getBody()).isNotNull();
+        assertThat(adjacent.getBody().getPosition()).isZero();
+        assertThat(adjacent.getBody().getCount()).isEqualTo(7L);
+    }
+
+    @Test
+    void disjointMultiRangeReturns416() throws IOException {
         Files.write(libraryRoot.resolve("video.mp4"), "0123456789".getBytes(StandardCharsets.UTF_8));
         registerFile("video.mp4");
 
         ResponseEntity<ResourceRegion> response = streamService.buildRangeResponse(1L, "bytes=0-1,6-7");
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PARTIAL_CONTENT);
-        ResourceRegion region = response.getBody();
-        assertThat(region).isNotNull();
-        assertThat(region.getPosition()).isEqualTo(0L);
-        assertThat(region.getCount()).isEqualTo(8L);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+        assertThat(response.getHeaders().getFirst("Content-Range")).isEqualTo("bytes */10");
     }
 
     @Test
-    void malformedRangeReturns416() throws IOException {
+    void emptyAndMalformedRangesReturn416() throws IOException {
         Files.write(libraryRoot.resolve("video.mp4"), "0123456789".getBytes(StandardCharsets.UTF_8));
         registerFile("video.mp4");
 
-        ResponseEntity<ResourceRegion> response = streamService.buildRangeResponse(1L, "bytes=abc");
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
-        assertThat(response.getHeaders().getFirst("Content-Range")).isEqualTo("bytes */10");
-        assertThat(response.getBody()).isNull();
+        for (String bad : new String[] {"", "   ", "bytes=", "bytes=abc", "items=0-1"}) {
+            ResponseEntity<ResourceRegion> response = streamService.buildRangeResponse(1L, bad);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+            assertThat(response.getHeaders().getFirst("Content-Range")).isEqualTo("bytes */10");
+            assertThat(response.getBody()).isNull();
+        }
     }
 
     @Test
@@ -111,11 +123,28 @@ class MediaStreamServiceTest {
     }
 
     @Test
+    void streamsOnlyFromOwningFolderWhenTwoFoldersShareLocalPath() throws IOException {
+        Path otherRoot = Files.createDirectory(tempDir.resolve("other-library")).toRealPath();
+        LibraryFolderEntity otherFolder = new LibraryFolderEntity(localSource, otherRoot.toString());
+        Files.write(otherRoot.resolve("same.mp4"), "OTHER".getBytes(StandardCharsets.UTF_8));
+        Files.write(libraryRoot.resolve("same.mp4"), "OWNING".getBytes(StandardCharsets.UTF_8));
+
+        MediaSourceItemEntity item = MediaSourceItemEntity.pendingLocalFile(folder, "same.mp4", 6L, null);
+        when(itemRepository.findDetailedByIdAndMediaSourceCode(1L, MediaSourceEntity.LOCAL_CODE))
+                .thenReturn(Optional.of(item));
+
+        ResponseEntity<Resource> response = streamService.buildFullResponse(1L);
+
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getInputStream().readAllBytes()).isEqualTo("OWNING".getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void poisonedLocalPathInDatabaseIsRejectedWith404() throws IOException {
         Files.write(tempDir.resolve("outside-secret.mp4"), new byte[5]);
-        when(itemRepository.findByIdAndMediaSourceCode(1L, MediaSourceEntity.LOCAL_CODE))
+        when(itemRepository.findDetailedByIdAndMediaSourceCode(1L, MediaSourceEntity.LOCAL_CODE))
                 .thenReturn(Optional.of(MediaSourceItemEntity.pendingLocalFile(
-                        localSource, "../outside-secret.mp4", 5L, null)));
+                        folder, "../outside-secret.mp4", 5L, null)));
 
         assertThatThrownBy(() -> streamService.buildFullResponse(1L))
                 .isInstanceOf(ResourceNotFoundException.class);

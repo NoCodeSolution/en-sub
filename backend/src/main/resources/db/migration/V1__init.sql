@@ -100,6 +100,7 @@ CREATE TABLE library_folders (
 CREATE TABLE media_source_items (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     media_source_id BIGINT NOT NULL,
+    library_folder_id BIGINT NOT NULL,
     media_item_id BIGINT,
     episode_id BIGINT,
     external_id VARCHAR(255),
@@ -111,10 +112,13 @@ CREATE TABLE media_source_items (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT fk_media_source_items_media_source_id FOREIGN KEY (media_source_id)
         REFERENCES media_sources (id),
+    CONSTRAINT fk_media_source_items_library_folder_id FOREIGN KEY (library_folder_id)
+        REFERENCES library_folders (id) ON DELETE CASCADE,
     CONSTRAINT fk_media_source_items_media_item_id FOREIGN KEY (media_item_id)
         REFERENCES media_items (id),
     CONSTRAINT fk_media_source_items_episode_id FOREIGN KEY (episode_id)
         REFERENCES episodes (id),
+    CONSTRAINT uq_media_source_items_folder_local_path UNIQUE (library_folder_id, local_path),
     CONSTRAINT chk_media_source_items_match_status
         CHECK (match_status IN ('PENDING', 'CONFIRMED', 'REJECTED')),
     CONSTRAINT chk_media_source_items_confirmed_target
@@ -129,6 +133,7 @@ CREATE TABLE subtitle_tracks (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     media_item_id BIGINT,
     episode_id BIGINT,
+    media_source_item_id BIGINT,
     language_code VARCHAR(10) NOT NULL,
     label VARCHAR(150),
     format VARCHAR(10) NOT NULL,
@@ -144,14 +149,17 @@ CREATE TABLE subtitle_tracks (
         REFERENCES media_items (id),
     CONSTRAINT fk_subtitle_tracks_episode_id FOREIGN KEY (episode_id)
         REFERENCES episodes (id),
+    CONSTRAINT fk_subtitle_tracks_media_source_item_id FOREIGN KEY (media_source_item_id)
+        REFERENCES media_source_items (id) ON DELETE CASCADE,
     CONSTRAINT fk_subtitle_tracks_created_by FOREIGN KEY (created_by)
         REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT chk_subtitle_tracks_single_target
-        CHECK (num_nonnulls(media_item_id, episode_id) = 1)
+        CHECK (num_nonnulls(media_item_id, episode_id, media_source_item_id) = 1)
 );
 
 CREATE INDEX idx_subtitle_tracks_media_item_id ON subtitle_tracks (media_item_id);
 CREATE INDEX idx_subtitle_tracks_episode_id ON subtitle_tracks (episode_id);
+CREATE INDEX idx_subtitle_tracks_media_source_item_id ON subtitle_tracks (media_source_item_id);
 CREATE INDEX idx_subtitle_tracks_created_by ON subtitle_tracks (created_by);
 
 CREATE TABLE user_words (

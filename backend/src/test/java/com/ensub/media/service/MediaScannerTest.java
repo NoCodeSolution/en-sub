@@ -16,12 +16,16 @@ import com.ensub.media.domain.MediaSourceItemEntity;
 import com.ensub.media.repository.LibraryFolderRepository;
 import com.ensub.media.repository.MediaSourceItemRepository;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +34,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.ObjectProvider;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -41,6 +46,15 @@ class MediaScannerTest {
     @Mock
     private MediaSourceItemRepository itemRepository;
 
+    @Mock
+    private MediaSourceItemsDeletionListener deletionListener;
+
+    @Mock
+    private MediaItemSidecarIndexer sidecarIndexer;
+
+    @Mock
+    private ObjectProvider<MediaItemSidecarIndexer> sidecarIndexerProvider;
+
     @TempDir
     Path tempDir;
 
@@ -50,19 +64,27 @@ class MediaScannerTest {
     private MediaScanner scanner;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() throws Exception {
         localSource = new MediaSourceEntity(MediaSourceEntity.LOCAL_CODE, MediaSourceEntity.LOCAL_NAME, "LOCAL");
+        setId(localSource, 1L);
         folder = new LibraryFolderEntity(localSource, tempDir.toRealPath().toString());
-        scanner = new MediaScanner(new LibraryFileWalker(), new LibraryPathGuard(), folderRepository, itemRepository);
+        setId(folder, 1L);
 
-        when(folderRepository.findByMediaSourceCodeOrderByIdAsc(MediaSourceEntity.LOCAL_CODE))
-                .thenReturn(List.of(folder));
-        when(itemRepository.findByMediaSourceCode(MediaSourceEntity.LOCAL_CODE))
-                .thenAnswer(invocation -> new ArrayList<>(store));
+        MediaScanReconciler reconciler = new MediaScanReconciler(folderRepository, itemRepository, List.of(deletionListener));
+        scanner = new MediaScanner(new LibraryFileWalker(), reconciler, sidecarIndexerProvider);
+
+        when(folderRepository.findWithSourceById(1L)).thenReturn(Optional.of(folder));
+        when(folderRepository.findById(1L)).thenReturn(Optional.of(folder));
+        when(itemRepository.findByLibraryFolderId(1L))
+                .thenAnswer(invocation -> store.stream().filter(i -> i.getLibraryFolder() == folder).toList());
         when(itemRepository.saveAll(any())).thenAnswer(invocation -> {
             List<MediaSourceItemEntity> items = invocation.getArgument(0);
+            AtomicLong ids = new AtomicLong(100);
             for (MediaSourceItemEntity item : items) {
                 if (!store.contains(item)) {
+                    if (item.getId() == null) {
+                        setId(item, ids.getAndIncrement());
+                    }
                     store.add(item);
                 }
             }
@@ -73,16 +95,27 @@ class MediaScannerTest {
             store.removeAll(items);
             return null;
         }).when(itemRepository).deleteAll(any());
+        doAnswer(invocation -> {
+            Consumer<MediaItemSidecarIndexer> consumer = invocation.getArgument(0);
+            consumer.accept(sidecarIndexer);
+            return null;
+        }).when(sidecarIndexerProvider).ifAvailable(any());
+    }
+
+    private static void setId(Object entity, Long id) throws Exception {
+        Field field = entity.getClass().getDeclaredField("id");
+        field.setAccessible(true);
+        field.set(entity, id);
     }
 
     @Test
-    void initialScanIndexesOnlyVideoFilesAsPending() throws IOException {
+    void initialScanIndexesOnlyVideoFilesAsPendingAndTriggersSidecarIndexing() throws IOException {
         Files.write(tempDir.resolve("a.mp4"), new byte[10]);
         Files.write(tempDir.resolve("b.mkv"), new byte[20]);
         Files.write(tempDir.resolve("a.srt"), new byte[5]);
         Files.write(tempDir.resolve("notes.txt"), new byte[5]);
 
-        ScanResult result = scanner.scanFolder(folder);
+        ScanResult result = scanner.scanFolder(1L);
 
         assertThat(result).isEqualTo(new ScanResult(2, 2, 0, 0));
         assertThat(folder.getLastScannedAt()).isNotNull();
@@ -90,14 +123,18 @@ class MediaScannerTest {
         assertThat(store).allSatisfy(item -> {
             assertThat(item.getMatchStatus()).isEqualTo(MatchStatus.PENDING);
             assertThat(item.getMediaSource()).isSameAs(localSource);
+            assertThat(item.getLibraryFolder()).isSameAs(folder);
         });
         assertThat(store).extracting(MediaSourceItemEntity::getLocalPath)
                 .containsExactlyInAnyOrder("a.mp4", "b.mkv");
+        for (MediaSourceItemEntity item : store) {
+            verify(sidecarIndexer).indexSidecars(item.getId());
+        }
     }
 
     @Test
     void rescanWithoutChangesKeepsConfirmedMatchUntouched() throws IOException {
-        Path video = Files.write(tempDir.resolve("a.mp4"), new byte[10]);
+        Files.write(tempDir.resolve("a.mp4"), new byte[10]);
         scanner.scanFolder(folder);
         MediaSourceItemEntity item = store.get(0);
         MediaItemEntity mediaItem = mock(MediaItemEntity.class);
@@ -132,10 +169,14 @@ class MediaScannerTest {
     }
 
     @Test
-    void deletedFilesCountAsMissingAndOnlyUnconfirmedAreRemoved() throws IOException {
+    void deletedFilesCountAsMissingAndNotifyListenerOnlyForUnconfirmed() throws IOException {
         Path pendingVideo = Files.write(tempDir.resolve("pending.mp4"), new byte[10]);
         Path confirmedVideo = Files.write(tempDir.resolve("confirmed.mkv"), new byte[20]);
         scanner.scanFolder(folder);
+        MediaSourceItemEntity pending = store.stream()
+                .filter(item -> "pending.mp4".equals(item.getLocalPath()))
+                .findFirst()
+                .orElseThrow();
         MediaSourceItemEntity confirmed = store.stream()
                 .filter(item -> "confirmed.mkv".equals(item.getLocalPath()))
                 .findFirst()
@@ -152,5 +193,22 @@ class MediaScannerTest {
         assertThat(store).containsExactly(confirmed);
         assertThat(confirmed.getMatchStatus()).isEqualTo(MatchStatus.CONFIRMED);
         assertThat(confirmed.getMediaItem()).isSameAs(mediaItem);
+        verify(deletionListener).beforeItemsDeleted(List.of(pending.getId()));
+    }
+
+    @Test
+    void identicalRelativePathsInDifferentFoldersAreTrackedSeparately() throws Exception {
+        Files.write(tempDir.resolve("same.mp4"), new byte[10]);
+        LibraryFolderEntity otherFolder = new LibraryFolderEntity(localSource, tempDir.resolve("other").toString());
+        setId(otherFolder, 2L);
+        MediaSourceItemEntity otherItem = MediaSourceItemEntity.pendingLocalFile(otherFolder, "same.mp4", 99L, Instant.now());
+        setId(otherItem, 55L);
+        store.add(otherItem);
+
+        ScanResult result = scanner.scanFolder(folder);
+
+        assertThat(result).isEqualTo(new ScanResult(1, 1, 0, 0));
+        assertThat(store).hasSize(2);
+        assertThat(otherItem.getFileSize()).isEqualTo(99L);
     }
 }

@@ -2,8 +2,11 @@ package com.ensub.subtitle.api;
 
 import com.ensub.subtitle.api.dto.SubtitleTrackResponse;
 import com.ensub.subtitle.service.SubtitleTrackService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.util.List;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
@@ -36,10 +40,23 @@ public class SubtitleController {
     }
 
     @GetMapping("/api/subtitles/{trackId}/content")
-    public ResponseEntity<byte[]> getContent(@PathVariable long trackId) {
+    public ResponseEntity<byte[]> getContent(
+            @PathVariable long trackId,
+            HttpServletRequest request,
+            HttpServletResponse response) {
         SubtitleTrackService.SubtitleContent content = trackService.getContent(trackId);
+        String etag = content.checksum() != null ? "\"" + content.checksum() + "\"" : null;
+
+        if (etag != null && new ServletWebRequest(request, response).checkNotModified(etag)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .header(HttpHeaders.CACHE_CONTROL, "private")
+                    .eTag(etag)
+                    .build();
+        }
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("text/vtt; charset=UTF-8"))
+                .header(HttpHeaders.CACHE_CONTROL, "private")
+                .eTag(etag)
                 .contentLength(content.content().length)
                 .body(content.content());
     }

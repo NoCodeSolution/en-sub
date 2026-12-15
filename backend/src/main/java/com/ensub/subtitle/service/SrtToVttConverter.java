@@ -14,7 +14,7 @@ public class SrtToVttConverter {
     private static final Pattern SRT_TIMING = Pattern.compile(
             "^(\\d{1,3}):(\\d{2}):(\\d{2})[,.](\\d{1,3})\\s*-->\\s*(\\d{1,3}):(\\d{2}):(\\d{2})[,.](\\d{1,3})(?:\\s+.*)?$");
     private static final Pattern VTT_TIMING = Pattern.compile(
-            "^(?:\\d{2,}:)?\\d{2}:[0-5]\\d\\.(\\d{3})\\s+-->\\s+(?:\\d{2,}:)?\\d{2}:[0-5]\\d\\.\\d{3}(?:\\s+.*)?$");
+            "^(?:(\\d{2,}):)?(\\d{2}):([0-5]\\d)\\.(\\d{3})\\s+-->\\s+(?:(\\d{2,}):)?(\\d{2}):([0-5]\\d)\\.(\\d{3})(?:\\s+.*)?$");
     private static final Pattern NUMERIC_INDEX = Pattern.compile("^\\d+$");
 
     public byte[] toWebVtt(String originalFilename, byte[] raw) {
@@ -83,31 +83,76 @@ public class SrtToVttConverter {
             throw new InvalidSubtitleException("WebVTT file must start with WEBVTT header");
         }
 
+        String[] blocks = normalized.split("\\n[ \\t]*\\n+");
         boolean hasCue = false;
-        boolean inNote = false;
-        for (String line : normalized.split("\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("NOTE")) {
-                inNote = true;
+        for (int i = 0; i < blocks.length; i++) {
+            String block = trimBlankLines(blocks[i]);
+            if (block.isEmpty()) {
                 continue;
             }
-            if (inNote) {
-                if (trimmed.isEmpty()) {
-                    inNote = false;
+            String[] lines = block.split("\\n", -1);
+            if (i == 0) {
+                for (int j = 1; j < lines.length; j++) {
+                    if (lines[j].contains("-->")) {
+                        throw new InvalidSubtitleException("WebVTT header must be separated from cues by a blank line");
+                    }
                 }
                 continue;
             }
-            if (trimmed.contains("-->")) {
-                if (!VTT_TIMING.matcher(trimmed).matches()) {
-                    throw new InvalidSubtitleException("Invalid WebVTT timestamp: " + trimmed);
-                }
-                hasCue = true;
+            String firstLine = lines[0].trim();
+            if (isBlockKeyword(firstLine, "NOTE") || isBlockKeyword(firstLine, "STYLE") || isBlockKeyword(firstLine, "REGION")) {
+                continue;
             }
+
+            int timingIndex = -1;
+            for (int j = 0; j < Math.min(lines.length, 2); j++) {
+                if (lines[j].contains("-->")) {
+                    timingIndex = j;
+                    break;
+                }
+            }
+            if (timingIndex < 0) {
+                throw new InvalidSubtitleException("Invalid WebVTT block: missing '-->' timing line");
+            }
+            Matcher matcher = VTT_TIMING.matcher(lines[timingIndex].trim());
+            if (!matcher.matches()) {
+                throw new InvalidSubtitleException("Invalid WebVTT timestamp: " + lines[timingIndex].trim());
+            }
+            long startMs = vttToMillis(matcher, 1);
+            long endMs = vttToMillis(matcher, 5);
+            if (startMs >= endMs) {
+                throw new InvalidSubtitleException("WebVTT cue start time must be before end time: " + lines[timingIndex].trim());
+            }
+            boolean hasText = false;
+            for (int j = timingIndex + 1; j < lines.length; j++) {
+                if (!lines[j].trim().isEmpty()) {
+                    hasText = true;
+                    break;
+                }
+            }
+            if (!hasText) {
+                throw new InvalidSubtitleException("WebVTT cue has no text: " + lines[timingIndex].trim());
+            }
+            hasCue = true;
         }
         if (!hasCue) {
             throw new InvalidSubtitleException("WebVTT file contains no cues");
         }
         return normalized.endsWith("\n") ? normalized : normalized + "\n";
+    }
+
+    private static boolean isBlockKeyword(String firstLine, String keyword) {
+        return firstLine.equals(keyword)
+                || firstLine.startsWith(keyword + " ")
+                || firstLine.startsWith(keyword + "\t");
+    }
+
+    private static long vttToMillis(Matcher matcher, int groupOffset) {
+        long hours = matcher.group(groupOffset) != null ? Long.parseLong(matcher.group(groupOffset)) : 0;
+        long minutes = Long.parseLong(matcher.group(groupOffset + 1));
+        long seconds = Long.parseLong(matcher.group(groupOffset + 2));
+        long millis = Long.parseLong(matcher.group(groupOffset + 3));
+        return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis;
     }
 
     public static boolean isVttFilename(String filename) {

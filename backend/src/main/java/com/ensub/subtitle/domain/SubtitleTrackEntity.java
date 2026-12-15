@@ -2,6 +2,7 @@ package com.ensub.subtitle.domain;
 
 import com.ensub.media.domain.EpisodeEntity;
 import com.ensub.media.domain.MediaItemEntity;
+import com.ensub.media.domain.MediaSourceItemEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -33,6 +34,10 @@ public class SubtitleTrackEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "episode_id")
     private EpisodeEntity episode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "media_source_item_id")
+    private MediaSourceItemEntity mediaSourceItem;
 
     @Column(name = "language_code", nullable = false, length = 10)
     private String languageCode;
@@ -78,12 +83,24 @@ public class SubtitleTrackEntity {
             String storageKey,
             String originalFilename,
             String checksum) {
+        SubtitleTrackEntity track = sidecarUpload(null, languageCode, label, storageKey, originalFilename, checksum);
         if ((mediaItem == null) == (episode == null)) {
             throw new IllegalArgumentException("Exactly one of mediaItem or episode must be set");
         }
-        SubtitleTrackEntity track = new SubtitleTrackEntity();
         track.mediaItem = mediaItem;
         track.episode = episode;
+        return track;
+    }
+
+    public static SubtitleTrackEntity sidecarUpload(
+            MediaSourceItemEntity mediaSourceItem,
+            String languageCode,
+            String label,
+            String storageKey,
+            String originalFilename,
+            String checksum) {
+        SubtitleTrackEntity track = new SubtitleTrackEntity();
+        track.mediaSourceItem = mediaSourceItem;
         track.languageCode = languageCode;
         track.label = label;
         track.format = FORMAT_VTT;
@@ -111,6 +128,10 @@ public class SubtitleTrackEntity {
 
     public EpisodeEntity getEpisode() {
         return episode;
+    }
+
+    public MediaSourceItemEntity getMediaSourceItem() {
+        return mediaSourceItem;
     }
 
     public String getLanguageCode() {

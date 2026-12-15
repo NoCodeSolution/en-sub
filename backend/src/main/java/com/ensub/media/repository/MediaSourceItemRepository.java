@@ -10,10 +10,15 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MediaSourceItemRepository extends JpaRepository<MediaSourceItemEntity, Long> {
 
-    List<MediaSourceItemEntity> findByMediaSourceCode(String mediaSourceCode);
+    List<MediaSourceItemEntity> findByLibraryFolderId(long libraryFolderId);
+
+    Optional<MediaSourceItemEntity> findByLibraryFolderIdAndLocalPath(long libraryFolderId, String localPath);
 
     @EntityGraph(attributePaths = {"mediaItem", "episode"})
     Page<MediaSourceItemEntity> findByMediaSourceCodeOrderByIdAsc(String mediaSourceCode, Pageable pageable);
 
     Optional<MediaSourceItemEntity> findByIdAndMediaSourceCode(long id, String mediaSourceCode);
+
+    @EntityGraph(attributePaths = {"libraryFolder", "libraryFolder.mediaSource", "mediaItem", "episode"})
+    Optional<MediaSourceItemEntity> findDetailedByIdAndMediaSourceCode(long id, String mediaSourceCode);
 }

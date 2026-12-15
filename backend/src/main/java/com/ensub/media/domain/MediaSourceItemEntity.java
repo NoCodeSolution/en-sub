@@ -27,6 +27,10 @@ public class MediaSourceItemEntity {
     @JoinColumn(name = "media_source_id", nullable = false)
     private MediaSourceEntity mediaSource;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "library_folder_id", nullable = false)
+    private LibraryFolderEntity libraryFolder;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "media_item_id")
     private MediaItemEntity mediaItem;
@@ -61,12 +65,13 @@ public class MediaSourceItemEntity {
     }
 
     public static MediaSourceItemEntity pendingLocalFile(
-            MediaSourceEntity mediaSource,
+            LibraryFolderEntity libraryFolder,
             String localPath,
             long fileSize,
             Instant fileModifiedAt) {
         MediaSourceItemEntity item = new MediaSourceItemEntity();
-        item.mediaSource = mediaSource;
+        item.mediaSource = libraryFolder.getMediaSource();
+        item.libraryFolder = libraryFolder;
         item.localPath = localPath;
         item.fileSize = fileSize;
         item.fileModifiedAt = fileModifiedAt;
@@ -117,6 +122,10 @@ public class MediaSourceItemEntity {
 
     public MediaSourceEntity getMediaSource() {
         return mediaSource;
+    }
+
+    public LibraryFolderEntity getLibraryFolder() {
+        return libraryFolder;
     }
 
     public MediaItemEntity getMediaItem() {

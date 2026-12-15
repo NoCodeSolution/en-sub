@@ -102,4 +102,23 @@ class SrtToVttConverterTest {
         assertThatThrownBy(() -> converter.normalizeVtt("WEBVTT\n\n00:00:aa.000 --> 00:00:02.000\nBad\n"))
                 .isInstanceOf(InvalidSubtitleException.class);
     }
+
+    @Test
+    void rejectsBackwardsEmptyAndHeaderMergedVttCues() {
+        assertThatThrownBy(() -> converter.normalizeVtt("WEBVTT\n\n00:00:05.000 --> 00:00:02.000\nBackwards\n"))
+                .isInstanceOf(InvalidSubtitleException.class);
+        assertThatThrownBy(() -> converter.normalizeVtt("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n   \n"))
+                .isInstanceOf(InvalidSubtitleException.class);
+        assertThatThrownBy(() -> converter.normalizeVtt("WEBVTT\n00:00:01.000 --> 00:00:02.000\nNo blank line\n"))
+                .isInstanceOf(InvalidSubtitleException.class);
+    }
+
+    @Test
+    void treatsNoteAsCommentOnlyAtBlockStart() {
+        String vtt = "WEBVTT\n\nNOTE actual comment\nignored --> line\n\n00:00:01.000 --> 00:00:02.000\nNOTE: spoken text\n";
+
+        String normalized = converter.normalizeVtt(vtt);
+
+        assertThat(normalized).contains("00:00:01.000 --> 00:00:02.000\nNOTE: spoken text\n");
+    }
 }

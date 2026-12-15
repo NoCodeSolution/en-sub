@@ -2,7 +2,6 @@ package com.ensub.media.service;
 
 import com.ensub.media.api.dto.LibraryFolderResponse;
 import com.ensub.media.domain.LibraryFolderEntity;
-import com.ensub.media.domain.MatchStatus;
 import com.ensub.media.domain.MediaSourceEntity;
 import com.ensub.media.domain.MediaSourceItemEntity;
 import com.ensub.media.exception.ConflictException;
@@ -12,7 +11,6 @@ import com.ensub.media.repository.MediaSourceItemRepository;
 import com.ensub.media.repository.MediaSourceRepository;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,18 +23,21 @@ public class LibraryFolderService {
     private final MediaSourceItemRepository itemRepository;
     private final LibraryPathGuard pathGuard;
     private final MediaScanner mediaScanner;
+    private final MediaScanReconciler reconciler;
 
     public LibraryFolderService(
             LibraryFolderRepository folderRepository,
             MediaSourceRepository mediaSourceRepository,
             MediaSourceItemRepository itemRepository,
             LibraryPathGuard pathGuard,
-            MediaScanner mediaScanner) {
+            MediaScanner mediaScanner,
+            MediaScanReconciler reconciler) {
         this.folderRepository = folderRepository;
         this.mediaSourceRepository = mediaSourceRepository;
         this.itemRepository = itemRepository;
         this.pathGuard = pathGuard;
         this.mediaScanner = mediaScanner;
+        this.reconciler = reconciler;
     }
 
     @Transactional(readOnly = true)
@@ -77,25 +78,13 @@ public class LibraryFolderService {
     public void deleteFolder(long folderId) {
         LibraryFolderEntity folder = folderRepository.findById(folderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Library folder not found: " + folderId));
-
-        List<LibraryFolderEntity> otherFolders =
-                folderRepository.findByMediaSourceCodeOrderByIdAsc(MediaSourceEntity.LOCAL_CODE).stream()
-                        .filter(other -> !Objects.equals(other.getId(), folderId))
-                        .toList();
-        List<MediaSourceItemEntity> orphaned = itemRepository.findByMediaSourceCode(MediaSourceEntity.LOCAL_CODE)
-                .stream()
-                .filter(item -> item.getMatchStatus() != MatchStatus.CONFIRMED)
-                .filter(item -> pathGuard.isLexicallyInside(Path.of(folder.getPath()), item.getLocalPath()))
-                .filter(item -> otherFolders.stream()
-                        .noneMatch(other -> pathGuard.isLexicallyInside(Path.of(other.getPath()), item.getLocalPath())))
-                .toList();
-        if (!orphaned.isEmpty()) {
-            itemRepository.deleteAll(orphaned);
+        List<MediaSourceItemEntity> items = itemRepository.findByLibraryFolderId(folderId);
+        if (!items.isEmpty()) {
+            reconciler.deleteItems(items);
         }
         folderRepository.delete(folder);
     }
 
-    @Transactional
     public ScanResult scanFolder(long folderId) {
         return mediaScanner.scanFolder(folderId);
     }

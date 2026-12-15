@@ -10,16 +10,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ensub.media.domain.LibraryFolderEntity;
-import com.ensub.media.domain.MediaItemEntity;
 import com.ensub.media.domain.MediaSourceEntity;
 import com.ensub.media.domain.MediaSourceItemEntity;
-import com.ensub.media.repository.LibraryFolderRepository;
 import com.ensub.media.repository.MediaSourceItemRepository;
 import com.ensub.media.service.LibraryPathGuard;
 import com.ensub.subtitle.api.dto.SubtitleTrackResponse;
 import com.ensub.subtitle.domain.SubtitleTrackEntity;
 import com.ensub.subtitle.exception.InvalidSubtitleException;
-import com.ensub.subtitle.exception.SubtitleConflictException;
 import com.ensub.subtitle.repository.SubtitleTrackRepository;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -28,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -45,10 +43,10 @@ class SidecarSubtitleScannerTest {
 
     private Path libraryRoot;
     private Path storageDir;
-    private MediaSourceItemRepository itemRepository;
     private SubtitleTrackRepository trackRepository;
     private SidecarSubtitleScanner scanner;
     private MediaSourceEntity localSource;
+    private LibraryFolderEntity folder;
     private MediaSourceItemEntity item;
     private final List<SubtitleTrackEntity> store = new ArrayList<>();
 
@@ -57,19 +55,17 @@ class SidecarSubtitleScannerTest {
         localSource = new MediaSourceEntity(MediaSourceEntity.LOCAL_CODE, MediaSourceEntity.LOCAL_NAME, "LOCAL");
         libraryRoot = Files.createDirectory(tempDir.resolve("library")).toRealPath();
         storageDir = tempDir.resolve("storage");
-        LibraryFolderEntity folder = new LibraryFolderEntity(localSource, libraryRoot.toString());
+        folder = new LibraryFolderEntity(localSource, libraryRoot.toString());
 
-        itemRepository = mock(MediaSourceItemRepository.class);
-        LibraryFolderRepository folderRepository = mock(LibraryFolderRepository.class);
+        MediaSourceItemRepository itemRepository = mock(MediaSourceItemRepository.class);
         trackRepository = mock(SubtitleTrackRepository.class);
 
-        when(folderRepository.findByMediaSourceCodeOrderByIdAsc(MediaSourceEntity.LOCAL_CODE))
-                .thenReturn(List.of(folder));
-        lenient().when(itemRepository.findByIdAndMediaSourceCode(7L, MediaSourceEntity.LOCAL_CODE))
+        lenient().when(itemRepository.findDetailedByIdAndMediaSourceCode(7L, MediaSourceEntity.LOCAL_CODE))
                 .thenAnswer(inv -> Optional.ofNullable(item));
+        lenient().when(itemRepository.findById(7L)).thenAnswer(inv -> Optional.ofNullable(item));
 
         AtomicLong ids = new AtomicLong(1);
-        lenient().when(trackRepository.save(any(SubtitleTrackEntity.class))).thenAnswer(inv -> {
+        lenient().when(trackRepository.saveAndFlush(any(SubtitleTrackEntity.class))).thenAnswer(inv -> {
             SubtitleTrackEntity entity = inv.getArgument(0);
             Field idField = SubtitleTrackEntity.class.getDeclaredField("id");
             idField.setAccessible(true);
@@ -79,37 +75,50 @@ class SidecarSubtitleScannerTest {
             }
             return entity;
         });
-        lenient().when(trackRepository.findFirstByMediaItemIdAndLanguageCodeAndChecksum(any(Long.class), any(), any()))
+        lenient().when(trackRepository.findFirstByMediaSourceItemIdAndLanguageCodeAndChecksum(any(Long.class), any(), any()))
                 .thenAnswer(inv -> store.stream()
-                        .filter(t -> t.getMediaItem() != null
-                                && t.getMediaItem().getId().equals(inv.getArgument(0))
+                        .filter(t -> t.getMediaSourceItem() != null
+                                && t.getMediaSourceItem().getId().equals(inv.getArgument(0))
                                 && t.getLanguageCode().equals(inv.getArgument(1))
                                 && t.getChecksum().equals(inv.getArgument(2)))
                         .findFirst());
+        lenient().when(trackRepository.findByMediaSourceItemIdIn(any(Collection.class)))
+                .thenAnswer(inv -> {
+                    Collection<Long> idsArg = inv.getArgument(0);
+                    return store.stream()
+                            .filter(t -> t.getMediaSourceItem() != null && idsArg.contains(t.getMediaSourceItem().getId()))
+                            .toList();
+                });
+        lenient().doAnswer(inv -> {
+            store.removeAll((Collection<?>) inv.getArgument(0));
+            return null;
+        }).when(trackRepository).deleteAll(any(Collection.class));
 
         FileSystemSubtitleStorage storage = new FileSystemSubtitleStorage(storageDir.toString());
         storage.init();
-        scanner = new SidecarSubtitleScanner(
-                itemRepository,
-                folderRepository,
-                new LibraryPathGuard(),
-                new SidecarFileMatcher(),
-                new SrtToVttConverter(),
-                storage,
-                trackRepository);
+        SidecarTrackRegistry registry = new SidecarTrackRegistry(itemRepository, trackRepository, storage);
+        scanner = new SidecarSubtitleScanner(registry, new LibraryPathGuard(), new SidecarFileMatcher(), new SrtToVttConverter());
     }
 
-    private void givenConfirmedMovieFile() throws IOException {
+    private void givenUnmatchedMovieFile() throws IOException {
         Files.write(libraryRoot.resolve("Movie.2020.mkv"), new byte[100]);
-        MediaItemEntity mediaItem = mock(MediaItemEntity.class);
-        lenient().when(mediaItem.getId()).thenReturn(42L);
-        item = MediaSourceItemEntity.pendingLocalFile(localSource, "Movie.2020.mkv", 100L, Instant.now());
-        item.confirmMatch(mediaItem, null);
+        item = MediaSourceItemEntity.pendingLocalFile(folder, "Movie.2020.mkv", 100L, Instant.now());
+        setId(item, 7L);
+    }
+
+    private static void setId(Object entity, Long id) {
+        try {
+            Field field = entity.getClass().getDeclaredField("id");
+            field.setAccessible(true);
+            field.set(entity, id);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
-    void registersSidecarsAndIsIdempotentOnRescan() throws IOException {
-        givenConfirmedMovieFile();
+    void registersSidecarsForUnmatchedFileAndIsIdempotentOnRescan() throws IOException {
+        givenUnmatchedMovieFile();
         Files.write(libraryRoot.resolve("Movie.2020.en.srt"), SRT.getBytes(StandardCharsets.UTF_8));
         Files.write(libraryRoot.resolve("Movie.2020.srt"), SRT.getBytes(StandardCharsets.UTF_8));
         Files.write(libraryRoot.resolve("Movie.2020.notes.txt"), "ignore".getBytes(StandardCharsets.UTF_8));
@@ -119,7 +128,8 @@ class SidecarSubtitleScannerTest {
         assertThat(first).hasSize(2);
         assertThat(first).extracting(SubtitleTrackResponse::languageCode).containsExactly("en", "und");
         assertThat(first).allSatisfy(track -> {
-            assertThat(track.mediaItemId()).isEqualTo(42L);
+            assertThat(track.mediaSourceItemId()).isEqualTo(7L);
+            assertThat(track.mediaItemId()).isNull();
             assertThat(track.episodeId()).isNull();
             assertThat(track.format()).isEqualTo("VTT");
             assertThat(track.sourceType()).isEqualTo("USER_UPLOAD");
@@ -131,7 +141,7 @@ class SidecarSubtitleScannerTest {
 
         assertThat(second).extracting(SubtitleTrackResponse::id)
                 .containsExactlyElementsOf(first.stream().map(SubtitleTrackResponse::id).toList());
-        verify(trackRepository, times(2)).save(any());
+        verify(trackRepository, times(2)).saveAndFlush(any());
         try (Stream<Path> files = Files.list(storageDir)) {
             assertThat(files.count()).isEqualTo(2L);
         }
@@ -139,7 +149,7 @@ class SidecarSubtitleScannerTest {
 
     @Test
     void usesRequestedDefaultLanguageForSuffixlessSidecar() throws IOException {
-        givenConfirmedMovieFile();
+        givenUnmatchedMovieFile();
         Files.write(libraryRoot.resolve("Movie.2020.srt"), SRT.getBytes(StandardCharsets.UTF_8));
 
         List<SubtitleTrackResponse> tracks = scanner.scanSidecar(7L, "ru");
@@ -149,17 +159,23 @@ class SidecarSubtitleScannerTest {
     }
 
     @Test
-    void rejectsUnmatchedMediaFile() throws IOException {
-        Files.write(libraryRoot.resolve("Movie.2020.mkv"), new byte[100]);
-        item = MediaSourceItemEntity.pendingLocalFile(localSource, "Movie.2020.mkv", 100L, Instant.now());
+    void beforeItemsDeletedRemovesTracksAndStorageFiles() throws IOException {
+        givenUnmatchedMovieFile();
+        Files.write(libraryRoot.resolve("Movie.2020.en.srt"), SRT.getBytes(StandardCharsets.UTF_8));
+        scanner.scanSidecar(7L, null);
+        assertThat(store).hasSize(1);
 
-        assertThatThrownBy(() -> scanner.scanSidecar(7L, null))
-                .isInstanceOf(SubtitleConflictException.class);
+        scanner.beforeItemsDeleted(List.of(7L));
+
+        assertThat(store).isEmpty();
+        try (Stream<Path> files = Files.list(storageDir)) {
+            assertThat(files.count()).isZero();
+        }
     }
 
     @Test
     void rejectsSidecarSymlinkPointingOutsideLibrary() throws IOException {
-        givenConfirmedMovieFile();
+        givenUnmatchedMovieFile();
         Path outside = Files.write(tempDir.resolve("outside.srt"), SRT.getBytes(StandardCharsets.UTF_8));
         try {
             Files.createSymbolicLink(libraryRoot.resolve("Movie.2020.ru.srt"), outside);

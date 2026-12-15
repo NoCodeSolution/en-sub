@@ -28,6 +28,7 @@ public class SubtitleTrackService {
     private final SubtitleUploadValidator uploadValidator;
     private final SrtToVttConverter converter;
     private final SubtitleStorage storage;
+    private final SidecarTrackRegistry sidecarRegistry;
 
     public SubtitleTrackService(
             SubtitleTrackRepository trackRepository,
@@ -35,13 +36,15 @@ public class SubtitleTrackService {
             EpisodeRepository episodeRepository,
             SubtitleUploadValidator uploadValidator,
             SrtToVttConverter converter,
-            SubtitleStorage storage) {
+            SubtitleStorage storage,
+            SidecarTrackRegistry sidecarRegistry) {
         this.trackRepository = trackRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.episodeRepository = episodeRepository;
         this.uploadValidator = uploadValidator;
         this.converter = converter;
         this.storage = storage;
+        this.sidecarRegistry = sidecarRegistry;
     }
 
     @Transactional(readOnly = true)
@@ -62,6 +65,10 @@ public class SubtitleTrackService {
         return trackRepository.findByEpisodeIdOrderByIdAsc(episodeId).stream()
                 .map(SubtitleTrackResponse::from)
                 .toList();
+    }
+
+    public List<SubtitleTrackResponse> listForMediaSourceItem(long fileId) {
+        return sidecarRegistry.listByMediaSourceItemId(fileId);
     }
 
     @Transactional
@@ -93,7 +100,7 @@ public class SubtitleTrackService {
         String checksum = Checksums.sha256Hex(vttBytes);
         String storageKey = storage.save(vttBytes);
         try {
-            SubtitleTrackEntity saved = trackRepository.save(SubtitleTrackEntity.userUpload(
+            SubtitleTrackEntity saved = trackRepository.saveAndFlush(SubtitleTrackEntity.userUpload(
                     mediaItem,
                     episode,
                     upload.languageCode(),
@@ -113,7 +120,7 @@ public class SubtitleTrackService {
         SubtitleTrackEntity track = trackRepository.findById(trackId)
                 .orElseThrow(() -> new SubtitleNotFoundException("Subtitle track not found: " + trackId));
         byte[] content = storage.load(track.getStorageKey());
-        return new SubtitleContent(track.getId(), content);
+        return new SubtitleContent(track.getId(), track.getChecksum(), content);
     }
 
     @Transactional
@@ -128,6 +135,6 @@ public class SubtitleTrackService {
         }
     }
 
-    public record SubtitleContent(long trackId, byte[] content) {
+    public record SubtitleContent(long trackId, String checksum, byte[] content) {
     }
 }

@@ -72,6 +72,31 @@ public class LibraryPathGuard {
         }
     }
 
+    public Path resolveOrCreateDirectoryInside(Path folderRoot, String subdir) {
+        if (subdir == null || subdir.isBlank()) {
+            return requireReadableDirectory(folderRoot.toString());
+        }
+        Optional<Path> relative = normalizeRelativePath(subdir);
+        if (relative.isEmpty()) {
+            throw new InvalidRequestException("Invalid subdirectory path: " + subdir);
+        }
+        try {
+            Path realRoot = folderRoot.toRealPath();
+            Path targetDir = realRoot.resolve(relative.get()).normalize();
+            if (!targetDir.startsWith(realRoot)) {
+                throw new InvalidRequestException("Subdirectory escapes library folder: " + subdir);
+            }
+            Files.createDirectories(targetDir);
+            Path realDir = targetDir.toRealPath();
+            if (!realDir.startsWith(realRoot) || !Files.isDirectory(realDir) || !Files.isWritable(realDir)) {
+                throw new InvalidRequestException("Subdirectory is not a writable directory inside library: " + subdir);
+            }
+            return realDir;
+        } catch (IOException | SecurityException e) {
+            throw new InvalidRequestException("Cannot prepare subdirectory: " + subdir, e);
+        }
+    }
+
     private Optional<Path> normalizeRelativePath(String localPath) {
         if (localPath == null || localPath.isBlank() || localPath.indexOf('\0') >= 0) {
             return Optional.empty();

@@ -1,93 +1,69 @@
 package com.ensub.subtitle.service;
 
-import com.ensub.media.domain.EpisodeEntity;
-import com.ensub.media.domain.LibraryFolderEntity;
-import com.ensub.media.domain.MediaItemEntity;
-import com.ensub.media.domain.MediaSourceEntity;
 import com.ensub.media.domain.MediaSourceItemEntity;
-import com.ensub.media.repository.LibraryFolderRepository;
-import com.ensub.media.repository.MediaSourceItemRepository;
 import com.ensub.media.service.LibraryFileWalker;
 import com.ensub.media.service.LibraryPathGuard;
+import com.ensub.media.service.MediaItemSidecarIndexer;
+import com.ensub.media.service.MediaSourceItemsDeletionListener;
 import com.ensub.subtitle.api.dto.SubtitleTrackResponse;
-import com.ensub.subtitle.domain.SubtitleTrackEntity;
 import com.ensub.subtitle.exception.InvalidSubtitleException;
-import com.ensub.subtitle.exception.SubtitleConflictException;
 import com.ensub.subtitle.exception.SubtitleNotFoundException;
-import com.ensub.subtitle.repository.SubtitleTrackRepository;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class SidecarSubtitleScanner {
+public class SidecarSubtitleScanner implements MediaItemSidecarIndexer, MediaSourceItemsDeletionListener {
 
     private static final Logger log = LoggerFactory.getLogger(SidecarSubtitleScanner.class);
 
-    private final MediaSourceItemRepository itemRepository;
-    private final LibraryFolderRepository folderRepository;
+    private final SidecarTrackRegistry registry;
     private final LibraryPathGuard pathGuard;
     private final SidecarFileMatcher sidecarMatcher;
     private final SrtToVttConverter converter;
-    private final SubtitleStorage storage;
-    private final SubtitleTrackRepository trackRepository;
 
     public SidecarSubtitleScanner(
-            MediaSourceItemRepository itemRepository,
-            LibraryFolderRepository folderRepository,
+            SidecarTrackRegistry registry,
             LibraryPathGuard pathGuard,
             SidecarFileMatcher sidecarMatcher,
-            SrtToVttConverter converter,
-            SubtitleStorage storage,
-            SubtitleTrackRepository trackRepository) {
-        this.itemRepository = itemRepository;
-        this.folderRepository = folderRepository;
+            SrtToVttConverter converter) {
+        this.registry = registry;
         this.pathGuard = pathGuard;
         this.sidecarMatcher = sidecarMatcher;
         this.converter = converter;
-        this.storage = storage;
-        this.trackRepository = trackRepository;
     }
 
-    @Transactional
     public List<SubtitleTrackResponse> scanSidecar(long fileId, String defaultLanguage) {
-        MediaSourceItemEntity item = itemRepository.findByIdAndMediaSourceCode(fileId, MediaSourceEntity.LOCAL_CODE)
-                .orElseThrow(() -> new SubtitleNotFoundException("Media file not found: " + fileId));
-
-        MediaItemEntity mediaItem = item.getMediaItem();
-        EpisodeEntity episode = item.getEpisode();
-        if ((mediaItem == null) == (episode == null)) {
-            throw new SubtitleConflictException(
-                    "Media file must be matched to a movie or episode before scanning sidecar subtitles");
-        }
         String normalizedDefault = defaultLanguage == null || defaultLanguage.isBlank()
                 ? null
                 : SubtitleLanguages.normalizeAndValidate(defaultLanguage);
 
-        LocatedVideo video = locateVideo(item);
-        Path videoDir = video.videoFile().getParent();
+        MediaSourceItemEntity item = registry.loadItem(fileId);
+        Path folderRoot = Path.of(item.getLibraryFolder().getPath());
+        Path videoFile = pathGuard.resolveFileInside(folderRoot, item.getLocalPath())
+                .orElseThrow(() -> new SubtitleNotFoundException("Media file is missing or outside its library folder"));
+
+        Path videoDir = videoFile.getParent();
         if (videoDir == null) {
             throw new SubtitleNotFoundException("Media file has no parent directory");
         }
-        String videoName = video.videoFile().getFileName().toString();
+        String videoName = videoFile.getFileName().toString();
 
-        List<Path> candidates = listSidecarCandidates(videoDir, videoName, normalizedDefault);
-        List<SubtitleTrackResponse> registered = new ArrayList<>();
-        for (Path candidate : candidates) {
+        List<SidecarTrackRegistry.ConvertedSidecar> converted = new ArrayList<>();
+        for (Path candidate : listSidecarCandidates(videoDir, videoName, normalizedDefault)) {
             String fileName = candidate.getFileName().toString();
             String language = sidecarMatcher.matchLanguage(videoName, fileName, normalizedDefault)
                     .orElseThrow();
-            String relativePath = LibraryFileWalker.toLocalPath(video.folderRoot(), candidate);
-            Path safeFile = pathGuard.resolveFileInside(video.folderRoot(), relativePath)
+            String relativePath = LibraryFileWalker.toLocalPath(folderRoot, candidate);
+            Path safeFile = pathGuard.resolveFileInside(folderRoot, relativePath)
                     .orElseThrow(() -> new InvalidSubtitleException(
                             "Sidecar file is unreadable or outside library folders: " + fileName));
 
@@ -103,45 +79,27 @@ public class SidecarSubtitleScanner {
             }
 
             byte[] vttBytes = converter.toWebVtt(fileName, rawBytes);
-            String checksum = Checksums.sha256Hex(vttBytes);
-            Optional<SubtitleTrackEntity> existing = mediaItem != null
-                    ? trackRepository.findFirstByMediaItemIdAndLanguageCodeAndChecksum(
-                            mediaItem.getId(), language, checksum)
-                    : trackRepository.findFirstByEpisodeIdAndLanguageCodeAndChecksum(
-                            episode.getId(), language, checksum);
-            if (existing.isPresent()) {
-                registered.add(SubtitleTrackResponse.from(existing.get()));
-                continue;
-            }
-
-            String storageKey = storage.save(vttBytes);
-            try {
-                String label = fileName.length() <= SubtitleUploadValidator.MAX_LABEL_LENGTH
-                        ? fileName
-                        : fileName.substring(0, SubtitleUploadValidator.MAX_LABEL_LENGTH);
-                SubtitleTrackEntity saved = trackRepository.save(SubtitleTrackEntity.userUpload(
-                        mediaItem, episode, language, label, storageKey, fileName, checksum));
-                registered.add(SubtitleTrackResponse.from(saved));
-            } catch (RuntimeException e) {
-                storage.delete(storageKey);
-                throw e;
-            }
+            converted.add(new SidecarTrackRegistry.ConvertedSidecar(
+                    language, fileName, vttBytes, Checksums.sha256Hex(vttBytes)));
         }
-        log.debug("Sidecar scan for media file {} registered/resolved {} tracks", fileId, registered.size());
+
+        List<SubtitleTrackResponse> registered = registry.registerSidecars(fileId, converted);
+        log.debug("Sidecar scan for media file {} registered {} tracks", fileId, registered.size());
         return registered;
     }
 
-    private LocatedVideo locateVideo(MediaSourceItemEntity item) {
-        return folderRepository.findByMediaSourceCodeOrderByIdAsc(MediaSourceEntity.LOCAL_CODE).stream()
-                .filter(LibraryFolderEntity::isEnabled)
-                .map(folder -> {
-                    Path root = Path.of(folder.getPath());
-                    return pathGuard.resolveFileInside(root, item.getLocalPath())
-                            .map(videoFile -> new LocatedVideo(root, videoFile));
-                })
-                .flatMap(Optional::stream)
-                .findFirst()
-                .orElseThrow(() -> new SubtitleNotFoundException("Media file is missing or outside library folders"));
+    @Override
+    public void indexSidecars(long mediaSourceItemId) {
+        try {
+            scanSidecar(mediaSourceItemId, null);
+        } catch (SubtitleNotFoundException e) {
+            log.debug("Skipping sidecar indexing for missing media source item {}", mediaSourceItemId);
+        }
+    }
+
+    @Override
+    public void beforeItemsDeleted(Collection<Long> mediaSourceItemIds) {
+        registry.deleteByMediaSourceItemIds(mediaSourceItemIds);
     }
 
     private List<Path> listSidecarCandidates(Path videoDir, String videoName, String defaultLanguage) {
@@ -154,8 +112,5 @@ public class SidecarSubtitleScanner {
         } catch (IOException e) {
             throw new InvalidSubtitleException("Failed to list sidecar files in media directory", e);
         }
-    }
-
-    private record LocatedVideo(Path folderRoot, Path videoFile) {
     }
 }

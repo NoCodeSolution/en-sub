@@ -3,8 +3,10 @@ package com.ensub.media.api;
 import com.ensub.media.api.dto.CreateLibraryFolderRequest;
 import com.ensub.media.api.dto.LibraryFolderResponse;
 import com.ensub.media.api.dto.MediaFilePageResponse;
+import com.ensub.media.api.dto.MediaFileResponse;
 import com.ensub.media.api.dto.ScanResultResponse;
 import com.ensub.media.service.LibraryFolderService;
+import com.ensub.media.service.LibraryUploadService;
 import com.ensub.media.service.MediaFileService;
 import com.ensub.media.service.MediaStreamService;
 import jakarta.validation.Valid;
@@ -14,6 +16,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourceRegion;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/library")
@@ -33,14 +37,17 @@ public class LibraryController {
     private final LibraryFolderService folderService;
     private final MediaFileService fileService;
     private final MediaStreamService streamService;
+    private final LibraryUploadService uploadService;
 
     public LibraryController(
             LibraryFolderService folderService,
             MediaFileService fileService,
-            MediaStreamService streamService) {
+            MediaStreamService streamService,
+            LibraryUploadService uploadService) {
         this.folderService = folderService;
         this.fileService = fileService;
         this.streamService = streamService;
+        this.uploadService = uploadService;
     }
 
     @GetMapping("/folders")
@@ -83,5 +90,18 @@ public class LibraryController {
             @PathVariable long fileId,
             @RequestHeader(HttpHeaders.RANGE) String rangeHeader) {
         return streamService.buildRangeResponse(fileId, rangeHeader);
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<MediaFileResponse> upload(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("folderId") long folderId,
+            @RequestParam(value = "subdir", required = false) String subdir) {
+        LibraryUploadService.UploadOutcome outcome = uploadService.upload(file, folderId, subdir);
+        if (!outcome.created()) {
+            return ResponseEntity.ok(outcome.file());
+        }
+        URI location = URI.create("/api/library/files/" + outcome.file().id() + "/stream");
+        return ResponseEntity.created(location).body(outcome.file());
     }
 }

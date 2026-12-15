@@ -54,12 +54,17 @@ class FileSystemSubtitleStorageTest {
         storage.init();
 
         String key = "11111111-1111-1111-1111-111111111111.vtt";
+        Path link = storageDir.resolve(key);
         try {
-            Files.createSymbolicLink(storageDir.resolve(key), outside);
+            Files.createSymbolicLink(link, outside);
         } catch (UnsupportedOperationException | SecurityException | IOException e) {
             return;
         }
 
-        assertThatThrownBy(() -> storage.load(key)).isInstanceOf(InvalidSubtitleException.class);
+        try {
+            assertThatThrownBy(() -> storage.load(key)).isInstanceOf(InvalidSubtitleException.class);
+        } finally {
+            Files.deleteIfExists(link);
+        }
     }
 }
