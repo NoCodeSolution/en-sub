@@ -9,6 +9,7 @@
 - 1.0 (13.12.2026) — исходный draft.
 - 1.1 (13.12.2026) — закрыты все открытые вопросы раздела 12; добавлены медиатека со сканированием, OpenSubtitles (BYOK), повтор реплики и автопауза; план этапов пересобран (backend с этапа 1); добавлены требования атрибуции TMDB/OpenSubtitles и ограничения на кэширование.
 - 1.2 (14.12.2026) — frontend-стек дополнен: Vidstack Player для UI плеера, Tailwind CSS + shadcn/ui для стилизации сайта.
+- 1.3 (15.12.2026) — по итогам reviewer-гейта этапа 1: `media_source_items` привязаны к `library_folder_id` (коллизии путей между папками); `subtitle_tracks` могут ссылаться на `media_source_item_id` (sidecar-дорожки до привязки к каталогу, CHECK «ровно одна из трёх ссылок»); добавлен `POST /api/library/upload`; проверка владельца субтитров (`created_by`) и backfill — явно этап 3.
 
 ## 1. Описание продукта
 
@@ -515,41 +516,40 @@ TMDB-метаданных не хранится дольше 6 месяцев.
 
 #### `media_source_items`
 
-| Поле             | Тип          | Ограничения                | Назначение                     |
+| Поле | Тип | Ограничения | Назначение |
 | ---------------- | ------------ | -------------------------- | ------------------------------ |
-| id               | BIGINT       | PK                         | ID                             |
-| media_source_id  | BIGINT       | FK media_sources, NOT NULL | Источник                       |
-| media_item_id    | BIGINT       | FK media_items, NULL       | Фильм/сериал                   |
-| episode_id       | BIGINT       | FK episodes, NULL          | Эпизод                         |
-| external_id      | VARCHAR(255) | NULL                       | ID у источника                 |
-| external_url     | TEXT         | NULL                       | Постоянная ссылка              |
-| local_path       | TEXT         | NULL                       | Относительный путь в медиатеке |
-| file_size        | BIGINT       | NULL                       | Размер файла                   |
-| file_modified_at | TIMESTAMPTZ  | NULL                       | mtime для инвалидации          |
-| match_status     | VARCHAR(20)  | NOT NULL DEFAULT 'PENDING' | PENDING/CONFIRMED/REJECTED     |
-| created_at       | TIMESTAMPTZ  | NOT NULL                   | Создано                        |
+| id | BIGINT | PK | ID |
+| media_source_id | BIGINT | FK media_sources, NOT NULL | Источник |
+| library_folder_id | BIGINT | FK library_folders, NOT NULL | Папка-владелец (для LOCAL) |
+| media_item_id | BIGINT | FK media_items, NULL | Фильм/сериал |
+| episode_id | BIGINT | FK episodes, NULL | Эпизод |
+| external_id | VARCHAR(255) | NULL | ID у источника |
+| external_url | TEXT | NULL | Постоянная ссылка |
+| local_path | TEXT | NULL | Относительный путь в папке медиатеки |
+| file_size | BIGINT | NULL | Размер файла |
+| file_modified_at | TIMESTAMPTZ | NULL | mtime для инвалидации |
+| match_status | VARCHAR(20) | NOT NULL DEFAULT 'PENDING' | PENDING/CONFIRMED/REJECTED |
+| created_at | TIMESTAMPTZ | NOT NULL | Создано |
 
-CHECK: ровно одно из `media_item_id` и `episode_id` заполнено (для
-записей со статусом CONFIRMED; PENDING-записи могут быть ещё не
-привязаны — см. примечание ниже). Временные URL потоков здесь не
+`UNIQUE(library_folder_id, local_path)`. CHECK: для CONFIRMED-записей
+ровно одна из ссылок `media_item_id`/`episode_id` заполнена; PENDING/
+REJECTED могут быть без привязки. Временные URL потоков здесь не
 хранить.
 
-Примечание: для ещё не подтверждённых файлов медиатеки (`PENDING`)
-допускается отсутствие привязки (`media_item_id` и `episode_id` NULL) —
-CHECK применяется только к CONFIRMED-записям. Автопредложение карточки
-хранится отдельно (например, `suggested_media_item_id`, либо вычисляется
-на лету при запросе очереди подтверждения).
+Примечание: автопредложение карточки TMDB вычисляется при запросе
+очереди подтверждения (этап 2).
 
 ### 6.4 Субтитры
 
 #### `subtitle_tracks`
 
-| Поле              | Тип          | Ограничения                | Назначение                    |
+| Поле | Тип | Ограничения | Назначение |
 | ----------------- | ------------ | -------------------------- | ----------------------------- |
-| id                | BIGINT       | PK                         | ID                            |
-| media_item_id     | BIGINT       | FK media_items, NULL       | Фильм                         |
-| episode_id        | BIGINT       | FK episodes, NULL          | Эпизод                        |
-| language_code     | VARCHAR(10)  | NOT NULL                   | en, ru и др.                  |
+| id | BIGINT | PK | ID |
+| media_item_id | BIGINT | FK media_items, NULL | Фильм |
+| episode_id | BIGINT | FK episodes, NULL | Эпизод |
+| media_source_item_id | BIGINT | FK media_source_items, NULL | Файл медиатеки (sidecar) |
+| language_code | VARCHAR(10) | NOT NULL | en, ru и др. |
 | label             | VARCHAR(150) | NULL                       | Название дорожки              |
 | format            | VARCHAR(10)  | NOT NULL                   | VTT / SRT                     |
 | storage_key       | TEXT         | NOT NULL                   | Ключ файла                    |
@@ -561,11 +561,14 @@ CHECK применяется только к CONFIRMED-записям. Авто�
 | created_by        | BIGINT       | FK users, NULL             | Загрузивший (владелец)        |
 | created_at        | TIMESTAMPTZ  | NOT NULL                   | Создано                       |
 
-CHECK: ровно одно из `media_item_id` и `episode_id` заполнено. Файлы
+CHECK: ровно одна из ссылок `media_item_id` / `episode_id` /
+`media_source_item_id` заполнена. Ссылка на файл медиатеки позволяет
+дорожке существовать до привязки файла к карточке TMDB (этап 2). Файлы
 лежат в файловой системе/Object Storage; `storage_key` — внутренний
 ключ, а не путь, задаваемый клиентом. **Дорожки приватны**: доступ
-проверяется по `created_by`; общего пула субтитров нет (требование
-условий OpenSubtitles).
+проверяется по `created_by` (этап 3; до него `created_by` NULL и
+эндпоинты открыты — при включении проверки будет выполнен backfill);
+общего пула субтитров нет (требование условий OpenSubtitles).
 
 ### 6.5 Словарь
 
@@ -739,10 +742,11 @@ POST   /api/library/folders
 DELETE /api/library/folders/{folderId}
 POST   /api/library/folders/{folderId}/scan
 GET    /api/library/files                    # файлы медиатеки и статус привязки
-GET    /api/library/files/{fileId}/suggestions   # автопредложения TMDB
-POST   /api/library/files/{fileId}/match     # подтвердить/изменить привязку
+GET    /api/library/files/{fileId}/suggestions   # автопредложения TMDB (этап 2)
+POST   /api/library/files/{fileId}/match     # подтвердить/изменить привязку (этап 2)
 POST   /api/library/upload                   # загрузка файла в медиатеку
 GET    /api/library/files/{fileId}/stream    # раздача видео (Range)
+GET    /api/library/files/{fileId}/subtitles # дорожки файла медиатеки (sidecar)
 
 GET    /api/media-items/{mediaItemId}/sources
 GET    /api/episodes/{episodeId}/sources
