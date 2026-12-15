@@ -207,6 +207,9 @@ export function PlayerPage() {
 
   const handleLibraryFileSelected = useCallback(
     (file: LibraryFile) => {
+      if (file.id === selectedLibraryFileId) {
+        return
+      }
       resetPlayback()
       const enToken = loadSequenceRef.current.en + 1
       const ruToken = loadSequenceRef.current.ru + 1
@@ -218,7 +221,7 @@ export function PlayerPage() {
       setTracks(INITIAL_TRACKS)
       setTrackErrors(INITIAL_ERRORS)
     },
-    [resetPlayback],
+    [resetPlayback, selectedLibraryFileId],
   )
 
   const handleSubtitleSelected = useCallback(

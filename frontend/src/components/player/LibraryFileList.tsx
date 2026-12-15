@@ -87,11 +87,10 @@ export function LibraryFileList({
     return (
       <div className="library-files__empty flex flex-col items-center gap-2 rounded-lg border border-dashed border-border py-6 text-center">
         <FolderOpen className="size-7 text-muted-foreground/60" />
-        <p className="m-0 text-sm font-medium text-foreground">
-          Медиатека пуста — добавьте папку через API
-        </p>
-        <p className="m-0 text-xs text-muted-foreground">
-          POST /api/library/folders с путём к папке, затем запустите сканирование.
+        <p className="m-0 text-sm font-medium text-foreground">Медиатека пуста</p>
+        <p className="m-0 max-w-md text-xs text-muted-foreground">
+          Папки можно добавить через API (POST /api/library/folders) — интерфейс
+          управления папками появится в следующих версиях.
         </p>
       </div>
     )
