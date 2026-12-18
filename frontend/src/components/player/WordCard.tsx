@@ -1,147 +1,142 @@
-import { useMediaPlayer } from '@vidstack/react'
-import { Volume2, X } from 'lucide-react'
-import { useEffect } from 'react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
-import { cn } from 'cn'
+import { useQuery } from '@tanstack/react-query'
+import { Volume2 } from 'lucide-react'
+import { useRef } from 'react'
 import type { SubtitlePosition } from '../../stores/subtitleSettingsStore'
+import {
+  TRANSLATION_GC_MS,
+  WORD_TRANSLATION_STALE_MS,
+  translateWord,
+} from '../../features/translation/api'
+import { usePronunciation } from '../../features/translation/usePronunciation'
+import {
+  TranslationCardError,
+  TranslationCardLoading,
+  TranslationCardShell,
+} from './TranslationCardShell'
+import { useCardPopover } from './useCardPopover'
 
 interface WordCardProps {
   word: string
-  subtitlePosition: SubtitlePosition
   onClose: () => void
+  context?: string
+  anchorEl?: HTMLElement | null
+  subtitlePosition?: SubtitlePosition
+  sourceLang?: string
+  targetLang?: string
 }
 
-function pickEnglishVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices()
+export function WordCard({
+  word,
+  onClose,
+  context,
+  anchorEl = null,
+  subtitlePosition = 'bottom',
+  sourceLang = 'en',
+  targetLang = 'ru',
+}: WordCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const normalizedWord = word.trim()
+  const { speak, canSpeak } = usePronunciation()
+
+  useCardPopover({
+    anchorEl,
+    cardRef,
+    onClose,
+    preferredSide: subtitlePosition === 'bottom' ? 'top' : 'bottom',
+  })
+
+  const query = useQuery({
+    queryKey: ['translation', normalizedWord.toLowerCase(), sourceLang, targetLang],
+    queryFn: ({ signal }) =>
+      translateWord(
+        {
+          word: normalizedWord,
+          sourceLang,
+          targetLang,
+          context: context ?? normalizedWord,
+        },
+        signal,
+      ),
+    enabled: normalizedWord.length > 0,
+    staleTime: WORD_TRANSLATION_STALE_MS,
+    gcTime: TRANSLATION_GC_MS,
+    retry: false,
+  })
+
+  const data = query.data
+  const lemma = data?.lemma?.trim() ?? ''
+  const transcription = data?.transcription?.trim() ?? ''
+  const showLemma =
+    lemma.length > 0 && lemma.toLowerCase() !== normalizedWord.toLowerCase()
+  const speakable = canSpeak(data?.audioUrl)
+  const translations = data?.translations.filter((item) => item.text?.trim()) ?? []
+
   return (
-    voices.find((voice) => voice.lang.toLowerCase() === 'en-us') ??
-    voices.find((voice) => voice.lang.toLowerCase().startsWith('en'))
-  )
-}
-
-export function WordCard({ word, subtitlePosition, onClose }: WordCardProps) {
-  const player = useMediaPlayer()
-  const portalContainer = player?.el ?? null
-  const speechSupported =
-    typeof window !== 'undefined' && 'speechSynthesis' in window
-
-  useEffect(() => {
-    return () => {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel()
+    <TranslationCardShell
+      cardRef={cardRef}
+      ariaLabel={`Карточка слова: ${word}`}
+      onClose={onClose}
+      busy={query.isPending}
+      footerMeta={data?.provider}
+      title={
+        <>
+          <h3 className="translation-card__word">{word}</h3>
+          {showLemma ? (
+            <p className="translation-card__lemma">{normalizedWord} → {lemma}</p>
+          ) : null}
+        </>
       }
-    }
-  }, [word])
-
-  const handleSpeak = () => {
-    if (!speechSupported) {
-      return
-    }
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(word)
-    utterance.lang = 'en-US'
-    utterance.rate = 0.9
-    const voice = pickEnglishVoice()
-    if (voice) {
-      utterance.voice = voice
-    }
-    window.speechSynthesis.speak(utterance)
-  }
-
-  return (
-    <Dialog
-      open
-      modal={false}
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose()
-        }
-      }}
     >
-      <DialogContent
-        container={portalContainer}
-        showOverlay={false}
-        showCloseButton={false}
-        className={cn(
-          'word-card absolute right-4 left-auto z-40 w-80 max-w-[calc(100%-2rem)] translate-x-0 translate-y-0 gap-3 border-border/80 bg-popover/95 p-4 shadow-2xl backdrop-blur-sm sm:max-w-sm',
-          subtitlePosition === 'bottom' ? 'top-4 bottom-auto' : 'top-auto bottom-24',
-        )}
-      >
-        <DialogHeader className="flex-row items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <DialogTitle className="word-card__word text-2xl font-semibold break-words">
-              {word}
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              Карточка слова: произношение и перевод
-            </DialogDescription>
+      {query.isPending ? (
+        <TranslationCardLoading label="Загрузка перевода…" />
+      ) : query.isError ? (
+        <TranslationCardError
+          error={query.error}
+          onRetry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : data ? (
+        <div className="translation-card__body">
+          <div className="translation-card__pronunciation">
+            {transcription ? (
+              <span className="translation-card__transcription">{data.transcription}</span>
+            ) : null}
+            <button
+              type="button"
+              className="translation-card__btn translation-card__btn--speak"
+              onClick={() => speak(normalizedWord, data.audioUrl)}
+              disabled={!speakable}
+              title={
+                !speakable
+                  ? 'Озвучка недоступна в этом браузере'
+                  : data.audioUrl
+                    ? 'Прослушать аудио словаря'
+                    : 'Озвучить через SpeechSynthesis (en)'
+              }
+            >
+              <Volume2 aria-hidden="true" />
+              Озвучить
+            </button>
           </div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DialogClose asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="word-card__close shrink-0 text-muted-foreground"
-                  aria-label="Закрыть карточку"
+          {translations.length > 0 ? (
+            <ul className="translation-card__list" aria-label="Переводы">
+              {translations.map((item, index) => (
+                <li
+                  key={`${item.text}:${index}`}
+                  className="translation-card__item"
                 >
-                  <X />
-                </Button>
-              </DialogClose>
-            </TooltipTrigger>
-            <TooltipContent container={portalContainer} side="left" sideOffset={6}>
-              Закрыть (Esc)
-            </TooltipContent>
-          </Tooltip>
-        </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="word-card__speak self-start"
-                onClick={handleSpeak}
-                disabled={!speechSupported}
-              >
-                <Volume2 data-icon="inline-start" />
-                Озвучить (en-US)
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent container={portalContainer} side="bottom" sideOffset={6}>
-              {speechSupported
-                ? 'Произношение через SpeechSynthesis (en-US)'
-                : 'SpeechSynthesis не поддерживается в этом браузере'}
-            </TooltipContent>
-          </Tooltip>
-          <Separator />
-          <div className="flex flex-col gap-1.5">
-            <Badge variant="outline" className="text-[10px] tracking-wider uppercase">
-              Перевод
-            </Badge>
-            <p className="word-card__translation-placeholder m-0 text-sm text-muted-foreground">
-              Перевод появится в этапе 3
-            </p>
-          </div>
+                  <span className="translation-card__translation">{item.text}</span>
+                  {item.partOfSpeech ? (
+                    <span className="translation-card__pos">{item.partOfSpeech}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="translation-card__muted">Перевод не найден</p>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : null}
+    </TranslationCardShell>
   )
 }

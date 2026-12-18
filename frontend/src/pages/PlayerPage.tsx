@@ -30,7 +30,6 @@ import { FilePicker } from '../components/player/FilePicker'
 import { LibraryFileList } from '../components/player/LibraryFileList'
 import { SubtitleOverlay } from '../components/player/SubtitleOverlay'
 import { SubtitleSettingsPanel } from '../components/player/SubtitleSettingsPanel'
-import { WordCard } from '../components/player/WordCard'
 import {
   fetchLibraryFiles,
   fetchLibraryFileSubtitles,
@@ -99,12 +98,10 @@ export function PlayerPage() {
   const [selectedLibraryFile, setSelectedLibraryFile] = useState<LibraryFile | null>(null)
   const [tracks, setTracks] = useState<TrackMap>(INITIAL_TRACKS)
   const [trackErrors, setTrackErrors] = useState<TrackErrorMap>(INITIAL_ERRORS)
-  const [selectedWord, setSelectedWord] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(true)
   const [initialLoadedSrc, setInitialLoadedSrc] = useState<string | null>(null)
   const [episodeStubSeason, setEpisodeStubSeason] = useState('2')
 
-  const wasPlayingBeforeCardRef = useRef(false)
   const loadSequenceRef = useRef<SequenceMap>({ en: 0, ru: 0 })
   const libraryTokenRef = useRef<SequenceMap>({ en: 0, ru: 0 })
   const lastQueryKeyRef = useRef<string | null>(null)
@@ -239,8 +236,6 @@ export function PlayerPage() {
   }, [sourceMode, librarySubtitlesData])
 
   const resetPlayback = useCallback(() => {
-    wasPlayingBeforeCardRef.current = false
-    setSelectedWord(null)
     setVideoError(null)
   }, [])
 
@@ -383,37 +378,6 @@ export function PlayerPage() {
     [],
   )
 
-  const handleWordClick = useCallback(
-    (word: string) => {
-      if (useSubtitleSettingsStore.getState().autoPause) {
-        if (selectedWord === null && player) {
-          wasPlayingBeforeCardRef.current = !player.paused && !player.$state.ended()
-        }
-        if (player) {
-          void player.pause().catch(() => undefined)
-        }
-      }
-      setSelectedWord(word)
-    },
-    [selectedWord, player],
-  )
-
-  const handleCloseCard = useCallback(() => {
-    setSelectedWord(null)
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel()
-    }
-
-    const shouldResume =
-      useSubtitleSettingsStore.getState().autoPause &&
-      wasPlayingBeforeCardRef.current
-    wasPlayingBeforeCardRef.current = false
-
-    if (shouldResume && player) {
-      void player.play().catch(() => undefined)
-    }
-  }, [player])
-
   const repeatCurrentCue = useCallback(() => {
     if (!player) {
       return
@@ -445,13 +409,11 @@ export function PlayerPage() {
         return
       }
 
-      if (event.key === 'Escape' && selectedWord !== null) {
-        event.preventDefault()
-        handleCloseCard()
-        return
-      }
-
-      if (isEditableTarget(event.target)) {
+      if (
+        isEditableTarget(event.target) ||
+        (event.target instanceof HTMLElement &&
+          event.target.closest('.translation-card') !== null)
+      ) {
         return
       }
 
@@ -464,7 +426,7 @@ export function PlayerPage() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedWord, handleCloseCard, repeatCurrentCue])
+  }, [repeatCurrentCue])
 
   const handleRetryVideo = () => {
     setVideoError(null)
@@ -565,15 +527,8 @@ export function PlayerPage() {
                 <SubtitleOverlay
                   enTrack={tracks.en}
                   ruTrack={tracks.ru}
-                  onWordClick={handleWordClick}
+                  resetKey={currentSrcKey ?? ''}
                 />
-                {selectedWord !== null ? (
-                  <WordCard
-                    word={selectedWord}
-                    subtitlePosition={position}
-                    onClose={handleCloseCard}
-                  />
-                ) : null}
                 <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" />
               </MediaPlayer>
             ) : null}

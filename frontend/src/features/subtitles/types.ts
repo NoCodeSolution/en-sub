@@ -15,7 +15,7 @@ export interface SubtitleTrack {
   cues: SubtitleCue[]
 }
 
-export type SubtitleTokenType = 'word' | 'separator'
+export type SubtitleTokenType = 'word' | 'sep'
 
 export interface SubtitleToken {
   type: SubtitleTokenType

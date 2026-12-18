@@ -1,23 +1,25 @@
 import { useMediaPlayer } from '@vidstack/react'
 import { cn } from 'cn'
-import { useMemo, type CSSProperties, type KeyboardEvent } from 'react'
+import { type CSSProperties } from 'react'
 import { useActiveCue } from '../../features/player/useActiveCue'
 import { hexToRgba } from '../../features/subtitles/color'
-import { tokenizeSubtitleText } from '../../features/subtitles/tokenize'
 import type { SubtitleCue, SubtitleTrack } from '../../features/subtitles/types'
 import { useSubtitleSettingsStore } from '../../stores/subtitleSettingsStore'
+import { InteractiveCue } from './InteractiveCue'
 
 const EMPTY_CUES: readonly SubtitleCue[] = []
 
 interface SubtitleOverlayProps {
   enTrack: SubtitleTrack | null
   ruTrack: SubtitleTrack | null
-  onWordClick: (word: string) => void
+  resetKey?: string
+  onWordClick?: (word: string) => void
 }
 
 export function SubtitleOverlay({
   enTrack,
   ruTrack,
+  resetKey = '',
   onWordClick,
 }: SubtitleOverlayProps) {
   const player = useMediaPlayer()
@@ -35,12 +37,10 @@ export function SubtitleOverlay({
   const enCue = useActiveCue(player, enTrack?.cues ?? EMPTY_CUES, enOffset)
   const ruCue = useActiveCue(player, ruTrack?.cues ?? EMPTY_CUES, ruOffset)
 
-  const enTokens = useMemo(
-    () => (enCue && enVisible ? tokenizeSubtitleText(enCue.text) : []),
-    [enCue, enVisible],
-  )
+  const showEn = Boolean(enCue && enVisible)
+  const showRu = Boolean(ruCue && ruVisible)
 
-  if (!enTokens.length && !(ruCue && ruVisible)) {
+  if (!showEn && !showRu) {
     return null
   }
 
@@ -51,14 +51,6 @@ export function SubtitleOverlay({
     backgroundColor: hexToRgba(backgroundColor, backgroundOpacity),
   }
 
-  const handleWordKeyDown = (event: KeyboardEvent<HTMLSpanElement>, word: string) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      event.stopPropagation()
-      onWordClick(word)
-    }
-  }
-
   return (
     <div
       className={cn(
@@ -67,42 +59,16 @@ export function SubtitleOverlay({
       )}
       data-testid="subtitle-overlay"
     >
-      {enTokens.length > 0 ? (
-        <div
-          className="subtitle-cue subtitle-cue--en max-w-[94%] rounded-md px-[0.5em] py-[0.16em] text-center leading-[1.35] font-medium whitespace-pre-line shadow-md [overflow-wrap:break-word]"
+      {showEn && enCue ? (
+        <InteractiveCue
+          key={`${resetKey}:${enCue.startMs}:${enCue.endMs}:${enCue.text}`}
+          text={enCue.text}
           style={cueStyle}
-        >
-          {enTokens.map((token, index) =>
-            token.type === 'word' ? (
-              <span
-                key={`${index}:${token.text}`}
-                className="subtitle-word pointer-events-auto cursor-pointer rounded-[3px] px-px transition-colors duration-100 hover:bg-indigo-500/75 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-400"
-                role="button"
-                tabIndex={0}
-                onPointerUp={(event) => {
-                  event.stopPropagation()
-                }}
-                onClick={(event) => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  onWordClick(token.text)
-                }}
-                onKeyDown={(event) => handleWordKeyDown(event, token.text)}
-              >
-                {token.text}
-              </span>
-            ) : (
-              <span
-                key={`${index}:${token.text}`}
-                className="subtitle-separator whitespace-pre-wrap"
-              >
-                {token.text}
-              </span>
-            ),
-          )}
-        </div>
+          subtitlePosition={position}
+          onWordClick={onWordClick}
+        />
       ) : null}
-      {ruCue && ruVisible ? (
+      {showRu && ruCue ? (
         <div
           className="subtitle-cue subtitle-cue--ru max-w-[94%] rounded-md px-[0.5em] py-[0.16em] text-center leading-[1.35] font-medium whitespace-pre-line opacity-95 shadow-md [overflow-wrap:break-word]"
           style={cueStyle}

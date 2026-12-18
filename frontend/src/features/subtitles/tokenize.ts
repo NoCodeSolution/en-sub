@@ -1,20 +1,27 @@
 import type { SubtitleToken } from './types'
 
-const WORD_SPLIT_RE = /([\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*)/u
+const WORD_SPLIT_RE = /([\p{L}\p{M}\p{N}]+(?:['’ʼ‐‑-][\p{L}\p{M}\p{N}]+)*)/gu
 
 export function tokenizeSubtitleText(text: string): SubtitleToken[] {
-  const parts = text.split(WORD_SPLIT_RE)
-  const tokens: SubtitleToken[] = []
+  if (!text) {
+    return []
+  }
 
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index]
-    if (!part) {
-      continue
+  const tokens: SubtitleToken[] = []
+  let lastIndex = 0
+
+  for (const match of text.matchAll(WORD_SPLIT_RE)) {
+    const matchIndex = match.index ?? 0
+    const matchText = match[0]
+    if (matchIndex > lastIndex) {
+      tokens.push({ type: 'sep', text: text.slice(lastIndex, matchIndex) })
     }
-    tokens.push({
-      type: index % 2 === 1 ? 'word' : 'separator',
-      text: part,
-    })
+    tokens.push({ type: 'word', text: matchText })
+    lastIndex = matchIndex + matchText.length
+  }
+
+  if (lastIndex < text.length) {
+    tokens.push({ type: 'sep', text: text.slice(lastIndex) })
   }
 
   return tokens
