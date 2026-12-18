@@ -2,7 +2,10 @@ package com.ensub.translation.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -60,13 +63,34 @@ class LibreTranslateProviderTest {
     }
 
     @Test
-    void mapsUpstream400ToProviderUnavailable() {
+    void mapsUpstream400ToInvalidTranslationRequest() {
         server.expect(requestTo("https://libre.test/translate"))
                 .andRespond(withStatus(HttpStatus.BAD_REQUEST).body("{\"error\":\"Invalid source language\"}"));
 
         assertThatThrownBy(() -> provider.translate("hello", "xx", "ru"))
-                .isInstanceOf(ProviderUnavailableException.class);
+                .isInstanceOfSatisfying(
+                        com.ensub.translation.exception.InvalidTranslationRequestException.class,
+                        ex -> assertThat(ex.getProvider()).isEqualTo("libretranslate"));
         server.verify();
+    }
+
+    @Test
+    void omitsApiKeyWhenBlankAndSendsWhenPresent() {
+        server.expect(requestTo("https://libre.test/translate"))
+                .andExpect(content().string(not(containsString("api_key"))))
+                .andRespond(withSuccess("{\"translatedText\":\"привет\"}", MediaType.APPLICATION_JSON));
+        provider.translate("hello", "en", "ru");
+        server.verify();
+
+        RestClient.Builder withKeyBuilder = RestClient.builder().baseUrl("https://libre.test");
+        MockRestServiceServer keyServer = MockRestServiceServer.bindTo(withKeyBuilder).build();
+        LibreTranslateProvider keyedProvider = new LibreTranslateProvider(withKeyBuilder.build(), "secret123");
+        keyServer.expect(requestTo("https://libre.test/translate"))
+                .andExpect(jsonPath("$.api_key").value("secret123"))
+                .andExpect(jsonPath("$.q").value("hello"))
+                .andRespond(withSuccess("{\"translatedText\":\"привет\"}", MediaType.APPLICATION_JSON));
+        keyedProvider.translate("hello", "en", "ru");
+        keyServer.verify();
     }
 
     @Test

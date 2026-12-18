@@ -15,7 +15,7 @@ public class TranslationClientConfig {
 
     @Bean(name = "libreTranslateRestClient")
     public RestClient libreTranslateRestClient(
-            @Value("${ensub.translation.libretranslate-url:https://libretranslate.com}") String baseUrl) {
+            @Value("${ensub.translation.libretranslate-url:http://localhost:5000}") String baseUrl) {
         return RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory())

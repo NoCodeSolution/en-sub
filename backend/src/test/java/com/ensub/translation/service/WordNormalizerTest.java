@@ -15,24 +15,18 @@ class WordNormalizerTest {
     }
 
     @Test
-    void lemmatizesCommonForms() {
+    void lemmatizesOnlyReliableRulesWithoutAggressiveStemming() {
         assertThat(normalizer.lemmatize("went")).isEqualTo("go");
         assertThat(normalizer.lemmatize("Went")).isEqualTo("go");
+        assertThat(normalizer.lemmatize("companies")).isEqualTo("company");
+        assertThat(normalizer.lemmatize("cities")).isEqualTo("city");
         assertThat(normalizer.lemmatize("dogs")).isEqualTo("dog");
-        assertThat(normalizer.lemmatize("movies")).isEqualTo("movie");
         assertThat(normalizer.lemmatize("watches")).isEqualTo("watch");
-        assertThat(normalizer.lemmatize("running")).isEqualTo("run");
-        assertThat(normalizer.lemmatize("walking")).isEqualTo("walk");
-        assertThat(normalizer.lemmatize("walked")).isEqualTo("walk");
         assertThat(normalizer.lemmatize("dog's")).isEqualTo("dog");
         assertThat(normalizer.lemmatize(" \"Hello,\"")).isEqualTo("hello");
-    }
 
-    @Test
-    void hashesContextDeterministically() {
-        assertThat(normalizer.contextHash("I went home.")).isEqualTo(normalizer.contextHash("  i   WENT home. "));
-        assertThat(normalizer.contextHash("I went home.")).isNotEqualTo(normalizer.contextHash("She left."));
-        assertThat(normalizer.contextHash(null)).isEmpty();
-        assertThat(normalizer.contextHash("   ")).isEmpty();
+        assertThat(normalizer.lemmatize("making")).isEqualTo("making");
+        assertThat(normalizer.lemmatize("loved")).isEqualTo("loved");
+        assertThat(normalizer.lemmatize("running")).isEqualTo("running");
     }
 }

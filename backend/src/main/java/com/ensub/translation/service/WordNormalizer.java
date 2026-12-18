@@ -1,9 +1,5 @@
 package com.ensub.translation.service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -58,11 +54,8 @@ public class WordNormalizer {
         if (irregular != null) {
             return irregular;
         }
-        if (normalized.length() > 5 && normalized.endsWith("ing")) {
-            return undouble(normalized.substring(0, normalized.length() - 3));
-        }
-        if (normalized.length() > 4 && normalized.endsWith("ed")) {
-            return undouble(normalized.substring(0, normalized.length() - 2));
+        if (normalized.length() > 4 && normalized.endsWith("ies")) {
+            return normalized.substring(0, normalized.length() - 3) + "y";
         }
         if (normalized.length() > 4
                 && (normalized.endsWith("ches") || normalized.endsWith("shes")
@@ -74,29 +67,5 @@ public class WordNormalizer {
             return normalized.substring(0, normalized.length() - 1);
         }
         return normalized;
-    }
-
-    public String contextHash(String context) {
-        String normalized = normalize(context);
-        if (normalized.isEmpty()) {
-            return "";
-        }
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash).substring(0, 16);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
-    }
-
-    private static String undouble(String base) {
-        int len = base.length();
-        if (len >= 2) {
-            char last = base.charAt(len - 1);
-            if (Character.isLetter(last) && last == base.charAt(len - 2) && last != 'l' && last != 's' && last != 'z') {
-                return base.substring(0, len - 1);
-            }
-        }
-        return base;
     }
 }

@@ -1,24 +1,30 @@
 package com.ensub.translation.service;
 
 import com.ensub.translation.api.dto.PhraseTranslationResponse;
+import com.ensub.translation.api.dto.SentenceTranslationResponse;
 import com.ensub.translation.api.dto.TranslatePhraseRequest;
+import com.ensub.translation.api.dto.TranslateSentenceRequest;
 import com.ensub.translation.api.dto.TranslateWordRequest;
 import com.ensub.translation.api.dto.WordTranslationResponse;
+import com.ensub.translation.exception.ProviderTimeoutException;
+import com.ensub.translation.exception.ProviderUnavailableException;
 import com.ensub.translation.provider.DictionaryDataProvider;
 import com.ensub.translation.provider.DictionaryEntry;
 import com.ensub.translation.provider.TranslationProvider;
 import com.ensub.translation.provider.TranslationResult;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class TranslationService {
 
-    private static final String KIND_WORD = "word";
-    private static final String KIND_PHRASE = "phrase";
-    private static final String KIND_DICTIONARY = "dictionary";
+    private static final Logger log = LoggerFactory.getLogger(TranslationService.class);
+    private static final Duration DICTIONARY_NEGATIVE_TTL = Duration.ofMinutes(5);
 
     private final TranslationProvider translationProvider;
     private final DictionaryDataProvider dictionaryDataProvider;
@@ -40,75 +46,96 @@ public class TranslationService {
         String sourceLang = normalizeLang(request.sourceLang());
         String targetLang = normalizeLang(request.targetLang());
         String normalizedWord = normalizer.normalize(request.word());
-        String contextHash = normalizer.contextHash(request.context());
 
-        Optional<Object> cached = cache.get(KIND_WORD, sourceLang, targetLang, normalizedWord, contextHash);
-        if (cached.isPresent()) {
-            return (WordTranslationResponse) cached.get();
-        }
+        Optional<TranslationResult> cachedTranslation = cache.getWordTranslation(sourceLang, targetLang, normalizedWord);
+        TranslationResult translation = cachedTranslation.orElseGet(() -> {
+            TranslationResult result = translationProvider.translate(normalizedWord, sourceLang, targetLang);
+            cache.putWordTranslation(sourceLang, targetLang, normalizedWord, result);
+            return result;
+        });
 
-        String lemma = normalizer.lemmatize(normalizedWord);
-        DictionaryEntry entry = isEnglish(sourceLang) ? lookupDictionary(lemma, normalizedWord) : null;
-        TranslationResult translation = translationProvider.translate(normalizedWord, sourceLang, targetLang);
+        String lemmaCandidate = normalizer.lemmatize(normalizedWord);
+        DictionaryEntry entry = isEnglish(sourceLang) ? lookupDictionary(lemmaCandidate, normalizedWord) : null;
 
-        String responseLemma = entry != null && entry.lemma() != null && !entry.lemma().isBlank()
+        String lemma = entry != null && entry.lemma() != null && !entry.lemma().isBlank()
                 ? entry.lemma()
-                : lemma;
+                : normalizedWord;
         String partOfSpeech = entry != null && !entry.partsOfSpeech().isEmpty()
                 ? entry.partsOfSpeech().get(0)
                 : null;
-        WordTranslationResponse response = new WordTranslationResponse(
-                responseLemma,
+        return new WordTranslationResponse(
+                lemma,
                 entry != null ? entry.transcription() : null,
                 entry != null ? entry.audioUrl() : null,
                 List.of(new WordTranslationResponse.TranslationItem(translation.text(), partOfSpeech)),
                 translation.provider());
-
-        cache.put(KIND_WORD, sourceLang, targetLang, normalizedWord, contextHash, response);
-        return response;
     }
 
     public PhraseTranslationResponse translatePhrase(TranslatePhraseRequest request) {
         String sourceLang = normalizeLang(request.sourceLang());
         String targetLang = normalizeLang(request.targetLang());
         String normalizedText = normalizer.normalize(request.text());
-        String contextHash = normalizer.contextHash(request.context());
 
-        Optional<Object> cached = cache.get(KIND_PHRASE, sourceLang, targetLang, normalizedText, contextHash);
+        Optional<PhraseTranslationResponse> cached = cache.getPhrase(sourceLang, targetLang, normalizedText);
         if (cached.isPresent()) {
-            return (PhraseTranslationResponse) cached.get();
+            return cached.get();
         }
 
         TranslationResult result = translationProvider.translate(request.text().trim(), sourceLang, targetLang);
         PhraseTranslationResponse response = new PhraseTranslationResponse(result.text(), result.provider());
-        cache.put(KIND_PHRASE, sourceLang, targetLang, normalizedText, contextHash, response);
+        cache.putPhrase(sourceLang, targetLang, normalizedText, response);
         return response;
     }
 
-    private DictionaryEntry lookupDictionary(String lemma, String normalizedWord) {
-        Optional<DictionaryEntry> byLemma = lookupDictionaryCached(lemma);
-        if (byLemma.isPresent() || lemma.equals(normalizedWord)) {
-            return byLemma.orElse(null);
+    public SentenceTranslationResponse translateSentence(TranslateSentenceRequest request) {
+        String sourceLang = normalizeLang(request.sourceLang());
+        String targetLang = normalizeLang(request.targetLang());
+        String normalizedText = normalizer.normalize(request.text());
+
+        Optional<SentenceTranslationResponse> cached = cache.getSentence(sourceLang, targetLang, normalizedText);
+        if (cached.isPresent()) {
+            return cached.get();
         }
-        return lookupDictionaryCached(normalizedWord).orElse(null);
+
+        TranslationResult result = translationProvider.translate(request.text().trim(), sourceLang, targetLang);
+        SentenceTranslationResponse response = new SentenceTranslationResponse(result.text(), result.provider());
+        cache.putSentence(sourceLang, targetLang, normalizedText, response);
+        return response;
     }
 
-    @SuppressWarnings("unchecked")
-    private Optional<DictionaryEntry> lookupDictionaryCached(String word) {
+    private DictionaryEntry lookupDictionary(String lemmaCandidate, String normalizedWord) {
+        TranslationCache.DictionaryValue first = lookupDictionaryCached(lemmaCandidate);
+        if (first.entry() != null || first.failure() || lemmaCandidate.equals(normalizedWord)) {
+            return first.entry();
+        }
+        return lookupDictionaryCached(normalizedWord).entry();
+    }
+
+    private TranslationCache.DictionaryValue lookupDictionaryCached(String word) {
         if (word == null || word.isBlank()) {
-            return Optional.empty();
+            return TranslationCache.DictionaryValue.notFound();
         }
-        Optional<Object> cached = cache.get(KIND_DICTIONARY, "en", "", word, "");
+        Optional<TranslationCache.DictionaryValue> cached = cache.getDictionary(word);
         if (cached.isPresent()) {
-            return (Optional<DictionaryEntry>) cached.get();
+            return cached.get();
         }
-        Optional<DictionaryEntry> result = dictionaryDataProvider.lookup(word, "en");
-        cache.put(KIND_DICTIONARY, "en", "", word, "", result);
-        return result;
+        try {
+            Optional<DictionaryEntry> result = dictionaryDataProvider.lookup(word, "en");
+            TranslationCache.DictionaryValue value = result.isPresent()
+                    ? TranslationCache.DictionaryValue.found(result.get())
+                    : TranslationCache.DictionaryValue.notFound();
+            cache.putDictionary(word, value, cache.defaultTtl());
+            return value;
+        } catch (ProviderUnavailableException | ProviderTimeoutException e) {
+            log.warn("Dictionary provider failed ({}), returning translation without dictionary metadata", e.getMessage());
+            TranslationCache.DictionaryValue negative = TranslationCache.DictionaryValue.failed();
+            cache.putDictionary(word, negative, DICTIONARY_NEGATIVE_TTL);
+            return negative;
+        }
     }
 
     private static boolean isEnglish(String sourceLang) {
-        return "en".equals(sourceLang) || "eng".equals(sourceLang);
+        return "en".equals(sourceLang) || sourceLang.startsWith("en-") || sourceLang.startsWith("en_");
     }
 
     private static String normalizeLang(String lang) {

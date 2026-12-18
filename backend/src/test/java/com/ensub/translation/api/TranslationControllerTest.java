@@ -9,7 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ensub.translation.api.dto.PhraseTranslationResponse;
+import com.ensub.translation.api.dto.SentenceTranslationResponse;
 import com.ensub.translation.api.dto.WordTranslationResponse;
+import com.ensub.translation.exception.InvalidTranslationRequestException;
 import com.ensub.translation.exception.ProviderTimeoutException;
 import com.ensub.translation.exception.ProviderUnavailableException;
 import com.ensub.translation.service.TranslationService;
@@ -67,6 +69,28 @@ class TranslationControllerTest {
     }
 
     @Test
+    void translatesSentenceWithValidRequest() throws Exception {
+        when(service.translateSentence(any())).thenReturn(new SentenceTranslationResponse("Он пошёл домой.", "libretranslate"));
+
+        mockMvc.perform(post("/api/translations/sentence")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"He went home.\",\"sourceLang\":\"en\",\"targetLang\":\"ru\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.translation").value("Он пошёл домой."))
+                .andExpect(jsonPath("$.provider").value("libretranslate"));
+
+        mockMvc.perform(post("/api/translations/sentence")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"" + "x".repeat(501) + "\",\"sourceLang\":\"en\",\"targetLang\":\"ru\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/translations/sentence")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Hello.\",\"sourceLang\":\"x\",\"targetLang\":\"ru\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsInvalidRequestsWith400() throws Exception {
         List<String> invalidBodies = List.of(
                 "{\"word\":\"\",\"sourceLang\":\"en\",\"targetLang\":\"ru\"}",
@@ -101,7 +125,7 @@ class TranslationControllerTest {
     }
 
     @Test
-    void returns502WithStructuredErrorWhenProviderFails() throws Exception {
+    void returns502AsProblemDetailWhenProviderFails() throws Exception {
         when(service.translatePhrase(any()))
                 .thenThrow(new ProviderUnavailableException("libretranslate", "Translation failed with upstream HTTP 500"));
 
@@ -109,14 +133,15 @@ class TranslationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"text\":\"hello\",\"sourceLang\":\"en\",\"targetLang\":\"ru\"}"))
                 .andExpect(status().isBadGateway())
-                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(502))
                 .andExpect(jsonPath("$.error").value("UPSTREAM_ERROR"))
                 .andExpect(jsonPath("$.provider").value("libretranslate"))
-                .andExpect(jsonPath("$.message").value("Translation failed with upstream HTTP 500"));
+                .andExpect(jsonPath("$.detail").value("Translation failed with upstream HTTP 500"));
     }
 
     @Test
-    void returns504WithStructuredErrorWhenProviderTimesOut() throws Exception {
+    void returns504AsProblemDetailWhenProviderTimesOut() throws Exception {
         when(service.translateWord(any()))
                 .thenThrow(new ProviderTimeoutException("libretranslate", "Translation timed out"));
 
@@ -124,8 +149,24 @@ class TranslationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"word\":\"hello\",\"sourceLang\":\"en\",\"targetLang\":\"ru\"}"))
                 .andExpect(status().isGatewayTimeout())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(504))
                 .andExpect(jsonPath("$.error").value("UPSTREAM_TIMEOUT"))
                 .andExpect(jsonPath("$.provider").value("libretranslate"))
-                .andExpect(jsonPath("$.message").value("Translation timed out"));
+                .andExpect(jsonPath("$.detail").value("Translation timed out"));
+    }
+
+    @Test
+    void returns400WhenUpstreamRejectsLanguageOrInput() throws Exception {
+        when(service.translatePhrase(any()))
+                .thenThrow(new InvalidTranslationRequestException("libretranslate", "Translation provider rejected request"));
+
+        mockMvc.perform(post("/api/translations/phrase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"hello\",\"sourceLang\":\"xx\",\"targetLang\":\"ru\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.provider").value("libretranslate"))
+                .andExpect(jsonPath("$.error").value("UPSTREAM_REJECTED_REQUEST"));
     }
 }
