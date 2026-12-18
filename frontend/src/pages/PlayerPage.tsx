@@ -684,12 +684,13 @@ export function PlayerPage() {
               <span className="stage-badge">Этап 2</span>
             </div>
             <div className="mb-3 flex items-center gap-3">
-              <label htmlFor="episodeStubSeason" className="text-xs text-muted-foreground">
+              <label id="episodeStubSeasonLabel" htmlFor="episodeStubSeason" className="text-xs text-muted-foreground">
                 Season (демо)
               </label>
               <div className="w-40">
                 <VioletSelect
                   id="episodeStubSeason"
+                  labelId="episodeStubSeasonLabel"
                   ariaLabel="Сезон (демо, этап 2)"
                   value={episodeStubSeason}
                   options={[
@@ -716,9 +717,10 @@ export function PlayerPage() {
           </p>
 
           <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
-            <label htmlFor="quickLanguage">Language</label>
+            <label id="quickLanguageLabel" htmlFor="quickLanguage">Language</label>
             <VioletSelect
               id="quickLanguage"
+              labelId="quickLanguageLabel"
               ariaLabel="Язык субтитров"
               value={languageMode}
               options={[
@@ -767,9 +769,10 @@ export function PlayerPage() {
           </div>
 
           <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
-            <label htmlFor="quickPosition">Position</label>
+            <label id="quickPositionLabel" htmlFor="quickPosition">Position</label>
             <VioletSelect
               id="quickPosition"
+              labelId="quickPositionLabel"
               ariaLabel="Положение субтитров"
               value={position}
               options={[

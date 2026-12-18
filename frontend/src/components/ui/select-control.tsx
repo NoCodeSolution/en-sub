@@ -11,6 +11,7 @@ interface VioletSelectProps {
   options: readonly VioletSelectOption[]
   onChange: (value: string) => void
   ariaLabel?: string
+  labelId?: string
   id?: string
   disabled?: boolean
   placeholder?: string
@@ -22,6 +23,7 @@ export function VioletSelect({
   options,
   onChange,
   ariaLabel,
+  labelId,
   id,
   disabled = false,
   placeholder = 'Выберите…',
@@ -32,39 +34,37 @@ export function VioletSelect({
   const shellRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const focusRafRef = useRef<number | null>(null)
 
   const selectedIndex = options.findIndex((option) => option.value === value)
   const currentLabel = selectedIndex >= 0 ? options[selectedIndex]?.label : undefined
-
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const handlePointerDown = (event: Event) => {
-      if (event.target instanceof Node && !shellRef.current?.contains(event.target)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [open])
 
   const focusOption = (index: number) => {
     const clamped = Math.max(0, Math.min(options.length - 1, index))
     optionRefs.current[clamped]?.focus()
   }
 
+  const cancelFocusRaf = () => {
+    if (focusRafRef.current !== null) {
+      cancelAnimationFrame(focusRafRef.current)
+      focusRafRef.current = null
+    }
+  }
+
   const openMenu = () => {
     if (disabled) {
       return
     }
+    cancelFocusRaf()
     setOpen(true)
-    requestAnimationFrame(() => {
+    focusRafRef.current = requestAnimationFrame(() => {
+      focusRafRef.current = null
       focusOption(selectedIndex >= 0 ? selectedIndex : 0)
     })
   }
 
   const closeMenu = (focusTrigger = false) => {
+    cancelFocusRaf()
     setOpen(false)
     if (focusTrigger) {
       triggerRef.current?.focus()
@@ -75,6 +75,32 @@ export function VioletSelect({
     onChange(optionValue)
     closeMenu(true)
   }
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const handlePointerDown = (event: Event) => {
+      if (event.target instanceof Node && !shellRef.current?.contains(event.target)) {
+        if (focusRafRef.current !== null) {
+          cancelAnimationFrame(focusRafRef.current)
+          focusRafRef.current = null
+        }
+        setOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [open])
+
+  useEffect(() => {
+    return () => {
+      if (focusRafRef.current !== null) {
+        cancelAnimationFrame(focusRafRef.current)
+        focusRafRef.current = null
+      }
+    }
+  }, [])
 
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (disabled) {
@@ -105,6 +131,13 @@ export function VioletSelect({
       event.preventDefault()
       event.stopPropagation()
       closeMenu(true)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      const option = options[activeIndex]
+      if (option) {
+        event.preventDefault()
+        event.stopPropagation()
+        choose(option.value)
+      }
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
       focusOption(activeIndex + 1)
@@ -118,7 +151,7 @@ export function VioletSelect({
       event.preventDefault()
       focusOption(options.length - 1)
     } else if (event.key === 'Tab') {
-      setOpen(false)
+      closeMenu(false)
     }
   }
 
@@ -133,7 +166,8 @@ export function VioletSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={menuId}
-        aria-label={ariaLabel}
+        aria-labelledby={labelId}
+        aria-label={labelId ? undefined : ariaLabel}
         disabled={disabled}
         onClick={() => (open ? closeMenu(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
@@ -145,7 +179,8 @@ export function VioletSelect({
         className="select-menu"
         role="listbox"
         id={menuId}
-        aria-label={ariaLabel}
+        aria-labelledby={labelId}
+        aria-label={labelId ? undefined : ariaLabel}
         onKeyDown={handleMenuKeyDown}
       >
         {options.map((option, index) => (

@@ -89,9 +89,10 @@ export function SettingsPage() {
           </div>
 
           <div className="form-row">
-            <label htmlFor="settingsFontFamily">Font family</label>
+            <label id="settingsFontFamilyLabel" htmlFor="settingsFontFamily">Font family</label>
             <VioletSelect
               id="settingsFontFamily"
+              labelId="settingsFontFamilyLabel"
               ariaLabel="Шрифт субтитров"
               value={fontFamily}
               options={SUBTITLE_FONT_FAMILIES.map((family) => ({ value: family, label: family }))}
@@ -181,9 +182,10 @@ export function SettingsPage() {
           </div>
 
           <div className="form-row">
-            <label htmlFor="settingsPosition">Default position</label>
+            <label id="settingsPositionLabel" htmlFor="settingsPosition">Default position</label>
             <VioletSelect
               id="settingsPosition"
+              labelId="settingsPositionLabel"
               ariaLabel="Положение субтитров"
               value={position}
               options={[

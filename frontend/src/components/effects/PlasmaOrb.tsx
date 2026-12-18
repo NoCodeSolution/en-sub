@@ -349,14 +349,13 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
           </filter>
           <clipPath id={id('liquidClip')}>
             <path
-              id="liquidClipShape"
+              className="liquid-clip-shape"
               ref={clipRef}
               d="M130 18 C192 18 242 68 242 130 C242 192 192 242 130 242 C68 242 18 192 18 130 C18 68 68 18 130 18Z"
             />
           </clipPath>
         </defs>
         <path
-          id="liquidGlowShape"
           ref={glowRef}
           className="liquid-glow-shape"
           d="M130 3 C201 3 257 59 257 130 C257 201 201 257 130 257 C59 257 3 201 3 130 C3 59 59 3 130 3Z"
@@ -365,8 +364,8 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
           filter={url('orbBlur')}
         />
         <path
-          id="liquidSilhouette"
           ref={silhouetteRef}
+          className="liquid-silhouette"
           d="M130 17 C192 17 243 68 243 130 C243 192 192 243 130 243 C68 243 17 192 17 130 C17 68 68 17 130 17Z"
           fill={url('liquidBase')}
         />
@@ -433,8 +432,8 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
           />
         </g>
         <path
-          id="liquidRimShape"
           ref={rimRef}
+          className="liquid-rim-shape"
           d="M130 17.5 C192 17.5 242.5 68 242.5 130 C242.5 192 192 242.5 130 242.5 C68 242.5 17.5 192 17.5 130 C17.5 68 68 17.5 130 17.5Z"
           fill="none"
           stroke={url('liquidRim')}

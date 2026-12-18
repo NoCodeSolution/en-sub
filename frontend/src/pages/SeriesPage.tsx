@@ -89,9 +89,10 @@ export function SeriesPage() {
               <p className="muted">{episodes.length} episodes</p>
             </div>
             <div className="season-control">
-              <label htmlFor="seriesSeasonPicker">Season</label>
+              <label id="seriesSeasonPickerLabel" htmlFor="seriesSeasonPicker">Season</label>
               <VioletSelect
                 id="seriesSeasonPicker"
+                labelId="seriesSeasonPickerLabel"
                 ariaLabel="Season"
                 value={season}
                 options={[

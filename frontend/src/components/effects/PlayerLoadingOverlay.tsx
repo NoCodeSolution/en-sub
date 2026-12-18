@@ -32,11 +32,21 @@ export function PlayerLoadingOverlay({
     mode === 'idle' || mode === 'initial' ? { kind: mode, revealing: false } : null,
   )
   const shownAtRef = useRef<number>(0)
+  const revealing = veil?.revealing ?? false
+
+  useEffect(() => {
+    if (!revealing) {
+      return
+    }
+    const revealTimer = setTimeout(() => {
+      setVeil(null)
+    }, REVEAL_MS)
+    return () => clearTimeout(revealTimer)
+  }, [revealing])
 
   useEffect(() => {
     let showTimer: ReturnType<typeof setTimeout> | undefined
     let hideTimer: ReturnType<typeof setTimeout> | undefined
-    let revealTimer: ReturnType<typeof setTimeout> | undefined
 
     if (mode === 'initial' || mode === 'idle' || error) {
       const kind: 'initial' | 'idle' = mode === 'idle' && !error ? 'idle' : 'initial'
@@ -48,7 +58,7 @@ export function PlayerLoadingOverlay({
           prev && prev.kind === kind && !prev.revealing ? prev : { kind, revealing: false },
         )
       }, 0)
-    } else if (mode === 'hidden' && veil) {
+    } else if (mode === 'hidden' && veil && !veil.revealing) {
       const kind = veil.kind
       const remaining =
         kind === 'initial' ? Math.max(0, MIN_VISIBLE_MS - (Date.now() - shownAtRef.current)) : 0
@@ -61,16 +71,12 @@ export function PlayerLoadingOverlay({
           return
         }
         setVeil({ kind: 'initial', revealing: true })
-        revealTimer = setTimeout(() => {
-          setVeil(null)
-        }, REVEAL_MS)
       }, remaining)
     }
 
     return () => {
       if (showTimer) clearTimeout(showTimer)
       if (hideTimer) clearTimeout(hideTimer)
-      if (revealTimer) clearTimeout(revealTimer)
     }
   }, [mode, error, veil])
 

@@ -7,21 +7,14 @@
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  button, input, select { font: inherit; }
-  button { cursor: pointer; border: 0; }
-  a { text-decoration: none; }
-  h1, h2, h3, p { margin-top: 0; }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
   body { margin: 0; background: radial-gradient(ellipse 54% 38% at 92% -8%, rgba(103,83,132,.12), transparent 74%), radial-gradient(ellipse 42% 34% at -8% 96%, rgba(78,74,99,.08), transparent 72%), var(--bg); color: var(--text); font: 14px "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; overflow-x: hidden; opacity: 1; transition: opacity .28s ease, filter .28s ease; }
-  button { font: inherit; color: inherit; cursor: pointer; border: 0; }
-  input { font: inherit; }
-  select { font: inherit; }
+  button, input, select { font: inherit; }
+  button { color: inherit; cursor: pointer; border: 0; }
   a { color: inherit; text-decoration: none; }
   .ambient { position: fixed; z-index: 0; pointer-events: none; inset: 0; background: radial-gradient(ellipse 42% 34% at 90% 0%,rgba(111,91,139,.085),transparent 72%),radial-gradient(ellipse 33% 28% at 8% 78%,rgba(119,89,151,.045),transparent 72%); filter: none; animation: none; }
   .ambient:after { animation: ambientTurn 42s ease-in-out infinite alternate; content: ""; position: absolute; inset: 0; background: conic-gradient(from 228deg at 66% 44%,transparent 0 23%,rgba(131,104,170,.025) 31%,rgba(194,126,183,.025) 39%,transparent 51% 100%); filter: blur(64px); opacity: .55; pointer-events: none; display: block; }
   .liquid-lines { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: .62; mix-blend-mode: screen; overflow: hidden; }
-  .liquid-lines path { stroke: url(#ambientFlow); fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: ambientLineDrift 34s ease-in-out infinite alternate; transition: opacity .5s ease; will-change: transform; }
+  .liquid-lines path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: ambientLineDrift 34s ease-in-out infinite alternate; transition: opacity .5s ease; will-change: transform; }
   .liquid-lines path:nth-child(2) { animation-duration: 36s; animation-delay: -8s; }
   .liquid-lines path:nth-child(3) { animation-duration: 40s; animation-delay: -13s; }
   .liquid-lines path:nth-child(4) { animation-duration: 33s; animation-delay: -17s; }
@@ -158,10 +151,10 @@
   .player-loading .blob-one { animation: blobFloatOne 15s ease-in-out infinite alternate; }
   .player-loading .blob-two { animation: blobFloatTwo 18s ease-in-out -5s infinite alternate; }
   .player-loading .blob-three { animation: blobFloatThree 20s ease-in-out -8s infinite alternate; }
-  #liquidSilhouette { transition: none!important; transform-origin: center; }
-  #liquidClipShape { transition: none!important; transform-origin: center; }
-  #liquidGlowShape { transition: none!important; opacity: .72; transform-origin: center; animation: liquidGlowPulse 9s ease-in-out infinite alternate; animation-duration: 10.5s; }
-  #liquidRimShape { transition: none!important; transform-origin: center; }
+  .liquid-silhouette { transition: none!important; transform-origin: center; }
+  .liquid-clip-shape { transition: none!important; transform-origin: center; }
+  .liquid-glow-shape { transition: none!important; opacity: .72; transform-origin: center; animation: liquidGlowPulse 10.5s ease-in-out infinite alternate; }
+  .liquid-rim-shape { transition: none!important; transform-origin: center; }
   .player-loading[data-state="loading"] .plasma-orb:before { animation: loadingHalo 8.2s ease-in-out infinite; animation-duration: 10.5s; opacity: .72; }
   .player-loading .liquid-clouds { mix-blend-mode: screen; opacity: .88; }
   .player-loading .cloud-rose { transform-box: fill-box; transform-origin: center; animation: cloudDriftRose 13.5s ease-in-out infinite alternate; will-change: transform; filter: blur(1px); }
@@ -267,6 +260,7 @@
   .stage-badge { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 6px; background: rgba(133,112,147,.14); border: 1px solid rgba(166,151,187,.25); color: #d6c9e4; font-size: 11px; font-weight: 600; letter-spacing: .2px; }
   .video-frame[data-media-player], .video-frame [data-media-player] { border: 0 !important; border-radius: inherit !important; }
   .player-main-col { display: flex; min-width: 0; flex-direction: column; gap: 18px; }
+  .violet-loading-inline { position: relative; min-height: 260px; display: grid; place-items: center; overflow: hidden; }
   .player-quick-panel .form-row { padding: 13px 0; }
   .episode-stub { padding: 22px 18px; border: 1px dashed #343640; border-radius: 11px; color: #92939b; font-size: 13px; text-align: center; }
   .video-frame .player-loading { z-index: 40; border-radius: inherit; pointer-events: auto; }
@@ -274,7 +268,6 @@
   .video-frame .player-loading.player-loading--idle { pointer-events: none; }
   .player-buffering-overlay { position: absolute; inset: 0; z-index: 35; display: grid; place-items: center; pointer-events: none; }
   .player-buffering-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(16,18,25,.78); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.16); color: #ece6f3; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
-  .liquid-glow-shape, #liquidGlowShape { transform-origin: center; animation: liquidGlowPulse 10.5s ease-in-out infinite alternate; }
   body.is-leaving { opacity: 0; filter: blur(5px); }
   @media (max-width:1050px)  {
     .app { grid-template-columns: 76px minmax(0,1fr); }
@@ -345,7 +338,7 @@
     .section { animation: none!important; transition: none!important; filter: none!important; transform: none!important; }
     .player-loading .plasma-orb:before { animation: none!important; }
     .player-loading .liquid-blob { animation: none!important; }
-    #liquidGlowShape { animation: none!important; }
+    .liquid-glow-shape { animation: none!important; }
     .player-loading { animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; }
     .player-loading * { animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; }
     .player-loading[data-state="loading"] .plasma-orb:before { animation: none!important; }
@@ -400,9 +393,6 @@
     .episode-card { grid-template-columns: 82px minmax(0,1fr); gap: 9px; }
     .episode-list--compact .episode-card { grid-template-columns: 82px minmax(0,1fr); gap: 9px; }
     .episode-card__text small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  }
-  @media prefers-reduced-motion: reduce {
-    .route-fade, .app, .nav a, .panel, .hero, .movie, .page-title, .section, body { animation: none !important; transition: none !important; }
   }
   @keyframes ambientTurn { to{transform:rotate(15deg) translate3d(-2%,2%,0) scale(1.08)} }
   @keyframes liquidAura { to{transform:translate3d(22px,-15px,0) scale(1.16);opacity:.23} }

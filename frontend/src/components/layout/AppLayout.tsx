@@ -82,7 +82,8 @@ export function AppLayout() {
       if (
         !options?.state &&
         target.pathname === location.pathname &&
-        target.search === location.search
+        target.search === location.search &&
+        target.hash === location.hash
       ) {
         return
       }
@@ -105,13 +106,17 @@ export function AppLayout() {
         }, 30)
       }, LEAVE_DELAY_MS)
     },
-    [location.pathname, location.search, navigate],
+    [location.pathname, location.search, location.hash, navigate],
   )
 
   useEffect(() => {
+    if (leaveTimerRef.current) {
+      clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = null
+    }
     document.body.classList.remove('is-leaving')
     window.scrollTo(0, 0)
-  }, [location.pathname])
+  }, [location.pathname, location.search, location.hash])
 
   useEffect(() => {
     return () => {
@@ -138,7 +143,11 @@ export function AppLayout() {
         return
       }
       const link = event.target.closest('a[href]')
-      if (!link || link.getAttribute('target') === '_blank' || link.hasAttribute('download')) {
+      if (!link || link.hasAttribute('download')) {
+        return
+      }
+      const targetAttr = link.getAttribute('target')?.trim().toLowerCase()
+      if (targetAttr && targetAttr !== '_self') {
         return
       }
       const href = link.getAttribute('href')
@@ -149,16 +158,20 @@ export function AppLayout() {
       if (target.origin !== window.location.origin) {
         return
       }
-      if (target.pathname === location.pathname && target.search === location.search) {
+      if (
+        target.pathname === location.pathname &&
+        target.search === location.search &&
+        target.hash === location.hash
+      ) {
         event.preventDefault()
         return
       }
       event.preventDefault()
-      navigateTo(target.pathname + target.search)
+      navigateTo(target.pathname + target.search + target.hash)
     }
     document.addEventListener('click', handleDocumentClick, true)
     return () => document.removeEventListener('click', handleDocumentClick, true)
-  }, [location.pathname, location.search, navigateTo])
+  }, [location.pathname, location.search, location.hash, navigateTo])
 
   const transitionValue = useMemo(() => ({ navigateTo }), [navigateTo])
   const onDiscover = location.pathname === '/discover'
