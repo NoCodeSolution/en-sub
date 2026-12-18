@@ -17,4 +17,4 @@ backups/
 Thumbs.db
 .idea/
 .vscode/
-data/
+/data/
