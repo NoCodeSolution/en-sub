@@ -12,6 +12,9 @@ const SHAPE_CONFIG = [
   { key: 'rim', rx: 112.5, ry: 112.5, gain: 1.02 },
 ] as const
 
+const IDLE_FRAME_MS = 33
+const ACTIVE_FRAME_MS = 16
+
 export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const id = (name: string) => `${uid}-${name}`
@@ -29,11 +32,7 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       return
     }
 
-    const field = (orb.closest('.video-frame') as HTMLElement | null) ?? window
-    const getRect = () =>
-      field instanceof HTMLElement
-        ? field.getBoundingClientRect()
-        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+    const field: HTMLElement | null = orb.closest('.video-frame')
 
     let targetX = 0
     let targetY = 0
@@ -41,13 +40,18 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
     let currentY = 0
     let targetRipple = 0
     let currentRipple = 0
-    let lastPointerX: number | null = null
-    let lastPointerY: number | null = null
-    let lastPointerTime = 0
     let pointerInside = false
+    let pointerDirty = false
+    let pendingClientX = 0
+    let pendingClientY = 0
+    let pendingSampleTime = 0
     let phase = 0
-    let lastFrameTime = 0
+    let lastAppliedTime = 0
+    let lastPointerTime = 0
+    let lastClientX: number | null = null
+    let lastClientY: number | null = null
     let rafId = 0
+    let inViewport = true
 
     const mediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     let reduceMotion = mediaQuery?.matches ?? false
@@ -66,7 +70,15 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       for (const shape of SHAPE_CONFIG) {
         refs[shape.key]?.setAttribute(
           'd',
-          makeSurface(shape.rx, shape.ry, dirX, dirY, pressure * shape.gain + ripple * 0.075, phase, shape.gain),
+          makeSurface(
+            shape.rx,
+            shape.ry,
+            dirX,
+            dirY,
+            pressure * shape.gain + ripple * 0.075,
+            phase,
+            shape.gain,
+          ),
         )
       }
 
@@ -74,9 +86,34 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       orb.style.setProperty('--orb-rotate', `${(x * 1.1 - y * 0.8).toFixed(2)}deg`)
       orb.style.setProperty('--orb-x', `${(x * 2.8).toFixed(2)}px`)
       orb.style.setProperty('--orb-y', `${(y * 2.8).toFixed(2)}px`)
-      const shadowX = (dirX * pressure * 5).toFixed(1)
-      const shadowY = (dirY * pressure * 5 + 18).toFixed(1)
-      orb.style.filter = `drop-shadow(${shadowX}px ${shadowY}px 48px rgba(24,14,45,.56)) drop-shadow(${(-dirX * pressure * 2).toFixed(1)}px ${(-dirY * pressure * 2).toFixed(1)}px 23px rgba(133,113,181,.22))`
+    }
+
+    const computePointerTargets = () => {
+      const frame = field?.getBoundingClientRect() ?? orb.getBoundingClientRect()
+      if (frame.width === 0 || frame.height === 0) {
+        pointerDirty = false
+        return
+      }
+      const sphere = orb.getBoundingClientRect()
+      const centerX = sphere.left + sphere.width / 2
+      const centerY = sphere.top + sphere.height / 2
+      const dx = (pendingClientX - centerX) / (frame.width * 0.52)
+      const dy = (pendingClientY - centerY) / (frame.height * 0.52)
+      const distance = Math.hypot(dx, dy)
+      const directionLength = Math.max(distance, 0.0001)
+      const amount = 0.52 * smoothstep(0.025, 1.08, distance)
+      targetX = clamp((dx / directionLength) * amount, -0.52, 0.52)
+      targetY = clamp((dy / directionLength) * amount, -0.52, 0.52)
+
+      if (lastClientX !== null && lastClientY !== null && lastPointerTime) {
+        const dt = Math.max(8, pendingSampleTime - lastPointerTime)
+        const speed = Math.hypot(pendingClientX - lastClientX, pendingClientY - lastClientY) / dt
+        targetRipple = Math.max(targetRipple, clamp(speed / 2.4, 0, 1) * (0.18 + amount * 0.72))
+      }
+      lastClientX = pendingClientX
+      lastClientY = pendingClientY
+      lastPointerTime = pendingSampleTime
+      pointerDirty = false
     }
 
     const pointPressure = (event: Event) => {
@@ -86,98 +123,130 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       if (event.pointerType === 'touch' && event.buttons === 0) {
         return
       }
-      const frame = getRect()
-      if (frame.width === 0 || frame.height === 0) {
-        return
-      }
-      const sphere = orb.getBoundingClientRect()
-      const centerX = sphere.left + sphere.width / 2
-      const centerY = sphere.top + sphere.height / 2
-      const dx = (event.clientX - centerX) / (frame.width * 0.52)
-      const dy = (event.clientY - centerY) / (frame.height * 0.52)
-      const distance = Math.hypot(dx, dy)
-      const directionLength = Math.max(distance, 0.0001)
-      const amount = 0.52 * smoothstep(0.025, 1.08, distance)
-      targetX = clamp((dx / directionLength) * amount, -0.52, 0.52)
-      targetY = clamp((dy / directionLength) * amount, -0.52, 0.52)
-
-      const now = performance.now()
-      if (lastPointerX !== null && lastPointerY !== null && lastPointerTime) {
-        const dt = Math.max(8, now - lastPointerTime)
-        const speed = Math.hypot(event.clientX - lastPointerX, event.clientY - lastPointerY) / dt
-        targetRipple = Math.max(targetRipple, clamp(speed / 2.4, 0, 1) * (0.18 + amount * 0.72))
-      }
-      lastPointerX = event.clientX
-      lastPointerY = event.clientY
-      lastPointerTime = now
+      pendingClientX = event.clientX
+      pendingClientY = event.clientY
+      pendingSampleTime = performance.now()
+      pointerDirty = true
       pointerInside = true
     }
 
     const handleEnter = () => {
       pointerInside = true
     }
+
     const handleLeave = () => {
       pointerInside = false
+      pointerDirty = false
       targetX = 0
       targetY = 0
       targetRipple = Math.max(targetRipple, 0.12)
-      lastPointerX = null
-      lastPointerY = null
+      lastClientX = null
+      lastClientY = null
       lastPointerTime = 0
     }
 
-    const breathe = (time: number) => {
-      if (!reduceMotion && !document.hidden) {
-        const dt = lastFrameTime ? Math.min(40, time - lastFrameTime) : 16.7
-        lastFrameTime = time
-        phase = time * 0.00031
-        const naturalX = Math.sin(phase * 0.73) * 0.018
-        const naturalY = Math.cos(phase * 0.59) * 0.016
-        const followMs = pointerInside ? 310 : 1360
-        const follow = 1 - Math.exp(-dt / followMs)
-        currentX += (targetX + naturalX - currentX) * follow
-        currentY += (targetY + naturalY - currentY) * follow
-        const rippleFollow = 1 - Math.exp(-dt / 190)
-        currentRipple += (targetRipple - currentRipple) * rippleFollow
-        targetRipple *= Math.exp(-dt / 330)
-        currentRipple *= Math.exp(-dt / 1450)
-        applySurface(currentX, currentY, currentRipple, time)
-      } else {
-        lastFrameTime = 0
+    const stopLoop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+        rafId = 0
       }
-      rafId = requestAnimationFrame(breathe)
     }
 
-    const start = () => {
-      cancelAnimationFrame(rafId)
-      if (reduceMotion) {
-        applySurface(0, 0, 0, 0)
+    const breathe = (time: number) => {
+      rafId = 0
+      if (reduceMotion || document.hidden || !inViewport) {
         return
       }
-      field.addEventListener('pointerenter', handleEnter, { passive: true })
-      field.addEventListener('pointermove', pointPressure, { passive: true })
-      field.addEventListener('pointerleave', handleLeave, { passive: true })
+
+      const minInterval = pointerInside || currentRipple > 0.015 || pointerDirty ? ACTIVE_FRAME_MS : IDLE_FRAME_MS
+      if (lastAppliedTime && time - lastAppliedTime < minInterval) {
+        rafId = requestAnimationFrame(breathe)
+        return
+      }
+
+      const dt = lastAppliedTime ? Math.min(40, time - lastAppliedTime) : 16.7
+      lastAppliedTime = time
+      if (pointerDirty) {
+        computePointerTargets()
+      }
+      phase = time * 0.00031
+      const naturalX = Math.sin(phase * 0.73) * 0.018
+      const naturalY = Math.cos(phase * 0.59) * 0.016
+      const followMs = pointerInside ? 310 : 1360
+      const follow = 1 - Math.exp(-dt / followMs)
+      currentX += (targetX + naturalX - currentX) * follow
+      currentY += (targetY + naturalY - currentY) * follow
+      const rippleFollow = 1 - Math.exp(-dt / 190)
+      currentRipple += (targetRipple - currentRipple) * rippleFollow
+      targetRipple *= Math.exp(-dt / 330)
+      currentRipple *= Math.exp(-dt / 1450)
+      applySurface(currentX, currentY, currentRipple, time)
+
       rafId = requestAnimationFrame(breathe)
     }
 
-    const stop = () => {
-      cancelAnimationFrame(rafId)
-      field.removeEventListener('pointerenter', handleEnter)
-      field.removeEventListener('pointermove', pointPressure)
-      field.removeEventListener('pointerleave', handleLeave)
+    const startLoop = () => {
+      if (rafId || reduceMotion || document.hidden || !inViewport) {
+        return
+      }
+      lastAppliedTime = 0
+      rafId = requestAnimationFrame(breathe)
+    }
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        stopLoop()
+      } else {
+        startLoop()
+      }
     }
 
     const handleMotionChange = (event: MediaQueryListEvent) => {
       reduceMotion = event.matches
-      stop()
-      start()
+      stopLoop()
+      if (reduceMotion) {
+        applySurface(0, 0, 0, 0)
+      } else {
+        startLoop()
+      }
     }
 
-    start()
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0]
+              inViewport = entry ? entry.isIntersecting : true
+              if (inViewport) {
+                startLoop()
+              } else {
+                stopLoop()
+              }
+            },
+            { threshold: 0.05 },
+          )
+        : null
+
+    field?.addEventListener('pointerenter', handleEnter, { passive: true })
+    field?.addEventListener('pointermove', pointPressure, { passive: true })
+    field?.addEventListener('pointerleave', handleLeave, { passive: true })
+    document.addEventListener('visibilitychange', handleVisibility)
     mediaQuery?.addEventListener('change', handleMotionChange)
+    observer?.observe(orb)
+
+    if (reduceMotion) {
+      applySurface(0, 0, 0, 0)
+    } else {
+      startLoop()
+    }
 
     return () => {
-      stop()
+      stopLoop()
+      observer?.disconnect()
+      field?.removeEventListener('pointerenter', handleEnter)
+      field?.removeEventListener('pointermove', pointPressure)
+      field?.removeEventListener('pointerleave', handleLeave)
+      document.removeEventListener('visibilitychange', handleVisibility)
       mediaQuery?.removeEventListener('change', handleMotionChange)
     }
   }, [active])
@@ -280,19 +349,23 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
           </filter>
           <clipPath id={id('liquidClip')}>
             <path
+              id="liquidClipShape"
               ref={clipRef}
               d="M130 18 C192 18 242 68 242 130 C242 192 192 242 130 242 C68 242 18 192 18 130 C18 68 68 18 130 18Z"
             />
           </clipPath>
         </defs>
         <path
+          id="liquidGlowShape"
           ref={glowRef}
+          className="liquid-glow-shape"
           d="M130 3 C201 3 257 59 257 130 C257 201 201 257 130 257 C59 257 3 201 3 130 C3 59 59 3 130 3Z"
           fill={url('liquidAura')}
           opacity=".8"
           filter={url('orbBlur')}
         />
         <path
+          id="liquidSilhouette"
           ref={silhouetteRef}
           d="M130 17 C192 17 243 68 243 130 C243 192 192 243 130 243 C68 243 17 192 17 130 C17 68 68 17 130 17Z"
           fill={url('liquidBase')}
@@ -360,6 +433,7 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
           />
         </g>
         <path
+          id="liquidRimShape"
           ref={rimRef}
           d="M130 17.5 C192 17.5 242.5 68 242.5 130 C242.5 192 192 242.5 130 242.5 C68 242.5 17.5 192 17.5 130 C17.5 68 68 17.5 130 17.5Z"
           fill="none"

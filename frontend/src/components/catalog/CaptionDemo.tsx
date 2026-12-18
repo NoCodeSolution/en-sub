@@ -3,6 +3,7 @@ import { useSubtitleSettingsStore } from '../../stores/subtitleSettingsStore'
 
 export function CaptionDemo() {
   const fontSizePx = useSubtitleSettingsStore((state) => state.fontSizePx)
+  const fontFamily = useSubtitleSettingsStore((state) => state.fontFamily)
   const textColor = useSubtitleSettingsStore((state) => state.textColor)
   const backgroundColor = useSubtitleSettingsStore((state) => state.backgroundColor)
   const backgroundOpacity = useSubtitleSettingsStore((state) => state.backgroundOpacity)
@@ -11,6 +12,7 @@ export function CaptionDemo() {
   return (
     <div
       className="subtitle-demo"
+      id="sampleCaption"
       style={{
         display: 'flex',
         alignItems: position === 'top' ? 'flex-start' : 'flex-end',
@@ -23,6 +25,7 @@ export function CaptionDemo() {
         className="caption"
         style={{
           fontSize: `${fontSizePx}px`,
+          fontFamily: `"${fontFamily}", sans-serif`,
           color: textColor,
           backgroundColor: hexToRgba(backgroundColor, backgroundOpacity),
         }}

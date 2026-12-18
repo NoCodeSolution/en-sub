@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { VioletSelect } from '@/components/ui/select-control'
 import { EPISODE_CATALOG, SERIES_ITEMS } from '../data/mockCatalog'
 
 export function SeriesPage() {
@@ -37,7 +38,7 @@ export function SeriesPage() {
             <i />
             <span>English · B2–C1</span>
           </div>
-          <Link className="btn btn-primary" to="/player">
+          <Link className="btn btn-primary" to="/library">
             Continue S2 · E4 <span aria-hidden="true">↗</span>
           </Link>
         </div>
@@ -55,7 +56,7 @@ export function SeriesPage() {
         </div>
         <div className="series-grid">
           {SERIES_ITEMS.map((show) => (
-            <Link className="series-card" to="/player" key={show.title}>
+            <Link className="series-card" to="/library" key={show.title}>
               <div className={`series-card__art ${show.poster}`}>
                 <span className="series-card__progress" style={{ ['--progress' as string]: `${show.progress}%` }} />
                 <span className="series-card__kicker">{show.kicker}</span>
@@ -89,16 +90,17 @@ export function SeriesPage() {
             </div>
             <div className="season-control">
               <label htmlFor="seriesSeasonPicker">Season</label>
-              <select
-                className="control"
+              <VioletSelect
                 id="seriesSeasonPicker"
+                ariaLabel="Season"
                 value={season}
-                onChange={(event) => setSeason(event.currentTarget.value)}
-              >
-                <option value="1">Season 1</option>
-                <option value="2">Season 2</option>
-                <option value="3">Season 3</option>
-              </select>
+                options={[
+                  { value: '1', label: 'Season 1' },
+                  { value: '2', label: 'Season 2' },
+                  { value: '3', label: 'Season 3' },
+                ]}
+                onChange={setSeason}
+              />
             </div>
           </div>
           <div className="episode-list episode-list--compact">

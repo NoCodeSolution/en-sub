@@ -1,11 +1,15 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { CaptionDemo } from '../components/catalog/CaptionDemo'
 import { MovieCard } from '../components/catalog/MovieCard'
 import { CONTINUE_WATCHING, DISCOVER_TITLES } from '../data/mockCatalog'
 
 export function MoviePage() {
-  const [added, setAdded] = useState(false)
   const related = [CONTINUE_WATCHING[0], DISCOVER_TITLES[3], DISCOVER_TITLES[4], DISCOVER_TITLES[2]].filter(
     (item): item is (typeof DISCOVER_TITLES)[number] => Boolean(item),
   )
@@ -31,17 +35,29 @@ export function MoviePage() {
             styled English subtitles.
           </p>
           <div className="actions">
-            <Link className="btn btn-primary" to="/player">
+            <Link className="btn btn-primary" to="/library">
               ▶ &nbsp; Watch film
             </Link>
-            <button
-              type="button"
-              className="btn btn-ghost add-list"
-              onClick={() => setAdded((value) => !value)}
-            >
-              {added ? '✓ Added' : '＋   My List'}
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-block">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="add-list"
+                    disabled
+                    aria-label="My List (появится в этапе 4)"
+                  >
+                    ＋ My List
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Этап 4</TooltipContent>
+            </Tooltip>
           </div>
+          <p className="mt-3 mb-0 text-xs text-muted-foreground">
+            Демо-карточка фильма · реальные файлы из медиатеки доступны на вкладке Library.
+          </p>
         </div>
       </div>
 
@@ -56,7 +72,7 @@ export function MoviePage() {
           <p className="muted" style={{ lineHeight: 1.8 }}>
             When a global crop blight threatens humanity, a former pilot joins a team of
             researchers on a daring mission beyond the boundaries of our known universe.
-            Карточка фильма статичная — подключение TMDB и выбор файла медиатеки появятся на этапе 2.
+            Карточка фильма статичная — подключение TMDB появится на этапе 2.
           </p>
           <div className="meta">
             <span>Director: Christopher Nolan</span>
@@ -84,13 +100,13 @@ export function MoviePage() {
             <h2>More like this</h2>
             <p>Stories with a similar atmosphere.</p>
           </div>
-          <Link to="/discover" className="text-link">
-            Browse →
+          <Link to="/library" className="text-link">
+            Browse library →
           </Link>
         </div>
         <div className="shelf">
           {related.map((item) => (
-            <MovieCard key={item.slug} item={item} />
+            <MovieCard key={item.slug} item={item} to="/library" />
           ))}
         </div>
       </section>

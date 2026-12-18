@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PlayerPage } from './PlayerPage'
 
@@ -82,26 +82,39 @@ function stubBrowserApis() {
   })
 }
 
-function stubLibraryFetch() {
+function stubLibraryFetch(extraFile = false) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 
     if (url.startsWith('/api/library/files?')) {
+      const content = [
+        {
+          id: 7,
+          localPath: 'movies/Sample.Movie.2023.mp4',
+          size: 1_413_634,
+          modifiedAt: '2026-12-14T10:00:00Z',
+          matchStatus: 'CONFIRMED',
+        },
+      ]
+      if (extraFile) {
+        content.push({
+          id: 9,
+          localPath: 'movies/Second.Movie.2024.mp4',
+          size: 2_000_000,
+          modifiedAt: '2026-12-14T10:00:00Z',
+          matchStatus: 'CONFIRMED',
+        })
+      }
       return jsonResponse({
-        content: [
-          {
-            id: 7,
-            localPath: 'movies/Sample.Movie.2023.mp4',
-            size: 1_413_634,
-            modifiedAt: '2026-12-14T10:00:00Z',
-            matchStatus: 'CONFIRMED',
-          },
-        ],
+        content,
         page: 0,
         size: 20,
-        totalElements: 1,
+        totalElements: content.length,
         totalPages: 1,
       })
+    }
+    if (url === '/api/library/files/9/subtitles') {
+      return jsonResponse([])
     }
     if (url === '/api/library/files/7/subtitles') {
       return jsonResponse([
@@ -122,6 +135,11 @@ function stubLibraryFetch() {
   return fetchMock
 }
 
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="router-location">{location.pathname + location.search}</output>
+}
+
 function renderPlayer(initialEntry = '/player') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -131,6 +149,7 @@ function renderPlayer(initialEntry = '/player') {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <PlayerPage />
+          <LocationProbe />
         </TooltipProvider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -192,5 +211,23 @@ describe('PlayerPage — library source', () => {
     expect(
       screen.getByRole('tab', { name: /Медиатека/ }).getAttribute('aria-selected'),
     ).toBe('true')
+  })
+
+  it('updates ?fileId in URL when selecting another library file from the list', async () => {
+    stubLibraryFetch(true)
+    renderPlayer('/player?fileId=7')
+
+    await screen.findByText('Привет, мир!')
+
+    const libraryTab = screen.getByRole('tab', { name: /Медиатека/ })
+    fireEvent.mouseDown(libraryTab, { button: 0, ctrlKey: false })
+    fireEvent.click(libraryTab)
+
+    const secondFile = await screen.findByRole('button', { name: /Second\.Movie\.2024\.mp4/ })
+    fireEvent.click(secondFile)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('router-location').textContent).toBe('/player?fileId=9')
+    })
   })
 })

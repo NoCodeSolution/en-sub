@@ -5,6 +5,13 @@ import type { SubtitleLanguage } from '../features/subtitles/types'
 
 export type SubtitlePosition = 'top' | 'bottom'
 
+export const SUBTITLE_FONT_FAMILIES = ['DM Sans', 'Arial', 'Georgia'] as const
+export type SubtitleFontFamily = (typeof SUBTITLE_FONT_FAMILIES)[number]
+
+function isFontFamily(value: unknown): value is SubtitleFontFamily {
+  return typeof value === 'string' && (SUBTITLE_FONT_FAMILIES as readonly string[]).includes(value)
+}
+
 export interface TrackSettings {
   offsetSeconds: number
   visible: boolean
@@ -12,6 +19,7 @@ export interface TrackSettings {
 
 export interface SubtitleSettings {
   fontSizePx: number
+  fontFamily: SubtitleFontFamily
   textColor: string
   backgroundColor: string
   backgroundOpacity: number
@@ -23,6 +31,7 @@ export interface SubtitleSettings {
 
 interface SubtitleSettingsActions {
   setFontSizePx: (fontSizePx: number) => void
+  setFontFamily: (fontFamily: SubtitleFontFamily) => void
   setTextColor: (textColor: string) => void
   setBackgroundColor: (backgroundColor: string) => void
   setBackgroundOpacity: (backgroundOpacity: number) => void
@@ -37,6 +46,7 @@ export type SubtitleSettingsState = SubtitleSettings & SubtitleSettingsActions
 
 export const DEFAULT_SUBTITLE_SETTINGS: SubtitleSettings = {
   fontSizePx: 24,
+  fontFamily: 'DM Sans',
   textColor: '#ffffff',
   backgroundColor: '#000000',
   backgroundOpacity: 0.65,
@@ -86,6 +96,7 @@ function sanitizeSettings(value: unknown): SubtitleSettings {
       typeof candidate.fontSizePx === 'number'
         ? Math.round(clamp(candidate.fontSizePx, 12, 64, defaults.fontSizePx))
         : defaults.fontSizePx,
+    fontFamily: isFontFamily(candidate.fontFamily) ? candidate.fontFamily : defaults.fontFamily,
     textColor: isHexColor(candidate.textColor) ? candidate.textColor : defaults.textColor,
     backgroundColor: isHexColor(candidate.backgroundColor)
       ? candidate.backgroundColor
@@ -113,6 +124,11 @@ export const useSubtitleSettingsStore = create<SubtitleSettingsState>()(
       ...DEFAULT_SUBTITLE_SETTINGS,
       setFontSizePx: (fontSizePx) =>
         set({ fontSizePx: Math.round(clamp(fontSizePx, 12, 64, 24)) }),
+      setFontFamily: (fontFamily) => {
+        if (isFontFamily(fontFamily)) {
+          set({ fontFamily })
+        }
+      },
       setTextColor: (textColor) => {
         if (isHexColor(textColor)) {
           set({ textColor })
@@ -142,6 +158,7 @@ export const useSubtitleSettingsStore = create<SubtitleSettingsState>()(
       version: 1,
       partialize: (state) => ({
         fontSizePx: state.fontSizePx,
+        fontFamily: state.fontFamily,
         textColor: state.textColor,
         backgroundColor: state.backgroundColor,
         backgroundOpacity: state.backgroundOpacity,

@@ -1,23 +1,37 @@
 import { cn } from 'cn'
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { VioletSelect } from '@/components/ui/select-control'
+import { useToast } from '@/components/ui/toast-context'
 import { MovieCard } from '../components/catalog/MovieCard'
 import { DISCOVER_TITLES } from '../data/mockCatalog'
 
-const GENRES = ['All titles', 'Sci-Fi', 'Adventure', 'Fantasy', 'Comedy', 'Mystery'] as const
+const GENRES = ['All titles', 'Sci-Fi', 'Drama', 'Adventure', 'Fantasy', 'Comedy', 'Mystery'] as const
 
 export function DiscoverPage() {
   const [activeGenre, setActiveGenre] = useState<string>('All titles')
   const [sort, setSort] = useState('Recommended')
+  const [searchParams] = useSearchParams()
+  const { notify } = useToast()
+  const query = (searchParams.get('q') ?? '').trim().toLowerCase()
 
   const visibleTitles = useMemo(() => {
-    const filtered = DISCOVER_TITLES.filter(
-      (item) => activeGenre === 'All titles' || item.genre === activeGenre,
-    )
+    const filtered = DISCOVER_TITLES.filter((item) => {
+      const name = item.title.toLowerCase()
+      const genreText = `${item.genre} ${item.meta}`.toLowerCase()
+      const genreMatch =
+        activeGenre === 'All titles' || genreText.includes(activeGenre.toLowerCase())
+      const queryMatch = !query || name.includes(query) || genreText.includes(query)
+      return genreMatch && queryMatch
+    })
     if (sort === 'Title A–Z') {
       return [...filtered].sort((a, b) => a.title.localeCompare(b.title))
     }
+    if (sort === 'Recently added') {
+      return [...filtered].reverse()
+    }
     return filtered
-  }, [activeGenre, sort])
+  }, [activeGenre, query, sort])
 
   return (
     <>
@@ -54,26 +68,39 @@ export function DiscoverPage() {
       <div className="section-head">
         <div>
           <h2>All stories</h2>
-          <p>{visibleTitles.length} titles found · демо-витрина, подключение TMDB на этапе 2</p>
+          <p id="resultCount" data-testid="result-count">
+            {visibleTitles.length} titles found
+            {query ? ` · «${query}»` : ''}
+          </p>
         </div>
-        <select
-          className="control"
-          style={{ width: 150 }}
-          value={sort}
-          onChange={(event) => setSort(event.currentTarget.value)}
-          aria-label="Сортировка демо-каталога"
-        >
-          <option>Recommended</option>
-          <option>Title A–Z</option>
-        </select>
+        <div style={{ width: 170 }}>
+          <VioletSelect
+            id="discoverSort"
+            ariaLabel="Сортировка каталога"
+            value={sort}
+            options={[
+              { value: 'Recommended', label: 'Recommended' },
+              { value: 'Title A–Z', label: 'Title A–Z' },
+              { value: 'Recently added', label: 'Recently added' },
+            ]}
+            onChange={(nextSort) => {
+              setSort(nextSort)
+              notify('Sort preference applied')
+            }}
+          />
+        </div>
       </div>
 
       <div id="discoverGrid">
-        <div className="shelf">
-          {visibleTitles.map((item) => (
-            <MovieCard key={item.slug} item={item} />
-          ))}
-        </div>
+        {visibleTitles.length > 0 ? (
+          <div className="shelf">
+            {visibleTitles.map((item) => (
+              <MovieCard key={item.slug} item={item} />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">Ничего не найдено по запросу и выбранному жанру.</div>
+        )}
       </div>
     </>
   )

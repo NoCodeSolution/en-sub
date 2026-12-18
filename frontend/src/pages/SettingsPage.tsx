@@ -2,12 +2,16 @@ import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { VioletSelect } from '@/components/ui/select-control'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
+import { useToast } from '@/components/ui/toast-context'
 import { cn } from 'cn'
 import { CaptionDemo } from '../components/catalog/CaptionDemo'
 import {
+  SUBTITLE_FONT_FAMILIES,
   useSubtitleSettingsStore,
+  type SubtitleFontFamily,
   type SubtitlePosition,
 } from '../stores/subtitleSettingsStore'
 import { useUiPreferencesStore } from '../stores/uiPreferencesStore'
@@ -17,6 +21,7 @@ const BG_SWATCHES = ['#000000', '#14161c', '#292c35', '#1e3a8a', '#450a0a']
 
 export function SettingsPage() {
   const fontSizePx = useSubtitleSettingsStore((state) => state.fontSizePx)
+  const fontFamily = useSubtitleSettingsStore((state) => state.fontFamily)
   const textColor = useSubtitleSettingsStore((state) => state.textColor)
   const backgroundColor = useSubtitleSettingsStore((state) => state.backgroundColor)
   const backgroundOpacity = useSubtitleSettingsStore((state) => state.backgroundOpacity)
@@ -28,6 +33,7 @@ export function SettingsPage() {
   const ruOffset = useSubtitleSettingsStore((state) => state.ru.offsetSeconds)
 
   const setFontSizePx = useSubtitleSettingsStore((state) => state.setFontSizePx)
+  const setFontFamily = useSubtitleSettingsStore((state) => state.setFontFamily)
   const setTextColor = useSubtitleSettingsStore((state) => state.setTextColor)
   const setBackgroundColor = useSubtitleSettingsStore((state) => state.setBackgroundColor)
   const setBackgroundOpacity = useSubtitleSettingsStore((state) => state.setBackgroundOpacity)
@@ -39,6 +45,7 @@ export function SettingsPage() {
 
   const ambientEnabled = useUiPreferencesStore((state) => state.ambientEnabled)
   const setAmbientEnabled = useUiPreferencesStore((state) => state.setAmbientEnabled)
+  const { notify } = useToast()
 
   return (
     <>
@@ -75,8 +82,21 @@ export function SettingsPage() {
                   if (next !== undefined) setFontSizePx(next)
                 }}
               />
-              <small className="muted w-12 shrink-0 text-right">{fontSizePx}px</small>
+              <small className="muted w-12 shrink-0 text-right" id="sizeValue">
+                {fontSizePx}px
+              </small>
             </div>
+          </div>
+
+          <div className="form-row">
+            <label htmlFor="settingsFontFamily">Font family</label>
+            <VioletSelect
+              id="settingsFontFamily"
+              ariaLabel="Шрифт субтитров"
+              value={fontFamily}
+              options={SUBTITLE_FONT_FAMILIES.map((family) => ({ value: family, label: family }))}
+              onChange={(next) => setFontFamily(next as SubtitleFontFamily)}
+            />
           </div>
 
           <div className="form-row">
@@ -89,6 +109,7 @@ export function SettingsPage() {
                   className={cn('swatch', textColor.toLowerCase() === color && 'selected')}
                   style={{ '--swatch': color } as CSSProperties}
                   aria-label={`Цвет текста ${color}`}
+                  aria-pressed={textColor.toLowerCase() === color}
                   onClick={() => setTextColor(color)}
                 />
               ))}
@@ -103,6 +124,22 @@ export function SettingsPage() {
           </div>
 
           <div className="form-row">
+            <label htmlFor="bgToggle">Background</label>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                id="bgToggle"
+                className={cn('toggle', backgroundOpacity > 0 && 'on')}
+                aria-pressed={backgroundOpacity > 0}
+                onClick={() => setBackgroundOpacity(backgroundOpacity > 0 ? 0 : 0.65)}
+              />
+              <span className="muted text-xs">
+                {backgroundOpacity > 0 ? `Вкл · ${Math.round(backgroundOpacity * 100)}%` : 'Выкл'}
+              </span>
+            </div>
+          </div>
+
+          <div className="form-row">
             <label>Background color</label>
             <div className="swatches items-center">
               {BG_SWATCHES.map((color) => (
@@ -112,7 +149,12 @@ export function SettingsPage() {
                   className={cn('swatch', backgroundColor.toLowerCase() === color && 'selected')}
                   style={{ '--swatch': color } as CSSProperties}
                   aria-label={`Цвет фона ${color}`}
-                  onClick={() => setBackgroundColor(color)}
+                  onClick={() => {
+                    setBackgroundColor(color)
+                    if (backgroundOpacity === 0) {
+                      setBackgroundOpacity(0.65)
+                    }
+                  }}
                 />
               ))}
             </div>
@@ -140,15 +182,16 @@ export function SettingsPage() {
 
           <div className="form-row">
             <label htmlFor="settingsPosition">Default position</label>
-            <select
+            <VioletSelect
               id="settingsPosition"
-              className="control"
+              ariaLabel="Положение субтитров"
               value={position}
-              onChange={(event) => setPosition(event.currentTarget.value as SubtitlePosition)}
-            >
-              <option value="bottom">Снизу (Bottom)</option>
-              <option value="top">Сверху (Top)</option>
-            </select>
+              options={[
+                { value: 'bottom', label: 'Снизу (Bottom)' },
+                { value: 'top', label: 'Сверху (Top)' },
+              ]}
+              onChange={(next) => setPosition(next as SubtitlePosition)}
+            />
           </div>
         </section>
 
@@ -183,8 +226,9 @@ export function SettingsPage() {
             />
           </div>
           <div className="form-row">
-            <label>EN offset, sec</label>
+            <label htmlFor="settingsEnOffset">EN offset, sec</label>
             <Input
+              id="settingsEnOffset"
               type="number"
               step={0.1}
               value={enOffset}
@@ -197,8 +241,9 @@ export function SettingsPage() {
             />
           </div>
           <div className="form-row">
-            <label>RU offset, sec</label>
+            <label htmlFor="settingsRuOffset">RU offset, sec</label>
             <Input
+              id="settingsRuOffset"
               type="number"
               step={0.1}
               value={ruOffset}
@@ -223,7 +268,14 @@ export function SettingsPage() {
             <Link to="/player" className="btn btn-primary">
               Open player ↗
             </Link>
-            <Button type="button" variant="outline" onClick={resetSettings}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                resetSettings()
+                notify('Настройки субтитров сброшены')
+              }}
+            >
               Сбросить настройки субтитров
             </Button>
           </div>

@@ -1,4 +1,8 @@
+import { useToast } from '@/components/ui/toast-context'
+
 export function ProfilePage() {
+  const { notify } = useToast()
+
   return (
     <>
       <div className="page-title">
@@ -7,7 +11,16 @@ export function ProfilePage() {
           <h1>Profile</h1>
           <p>A little snapshot of your viewing world.</p>
         </div>
-        <span className="tag">Этап 3 · Аккаунты</span>
+        <div className="flex items-center gap-2.5">
+          <span className="tag">Этап 3 · Аккаунты</span>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => notify('Редактирование профиля и аккаунты появятся на этапе 3')}
+          >
+            ✎ &nbsp; Edit profile
+          </button>
+        </div>
       </div>
 
       <div className="grid-two">

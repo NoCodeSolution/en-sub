@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { CircleAlert, ChevronLeft, ChevronRight, Film, FolderOpen, Play } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PlasmaOrb } from '../components/effects/PlasmaOrb'
+import { useRouteTransition } from '../components/layout/route-transition-context'
 import { fetchLibraryFiles } from '../features/library/api'
 import { formatFileSize } from '../features/library/groupTracks'
 import type { LibraryFile, MatchStatus } from '../features/library/types'
@@ -33,7 +34,7 @@ function baseName(localPath: string): string {
 
 export function LibraryPage() {
   const [page, setPage] = useState(0)
-  const navigate = useNavigate()
+  const { navigateTo } = useRouteTransition()
 
   const query = useQuery({
     queryKey: ['library-files', page, PAGE_SIZE],
@@ -42,7 +43,7 @@ export function LibraryPage() {
   })
 
   const openInPlayer = (file: LibraryFile) => {
-    void navigate(`/player?fileId=${file.id}`, {
+    navigateTo(`/player?fileId=${file.id}`, {
       state: { localPath: file.localPath },
     })
   }

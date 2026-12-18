@@ -1,26 +1,36 @@
+import { Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PlasmaOrb } from './PlasmaOrb'
 
+export type LoaderMode = 'idle' | 'initial' | 'buffering' | 'hidden'
+
 interface PlayerLoadingOverlayProps {
-  visible: boolean
+  mode: LoaderMode
   error?: string | null
   onRetry?: () => void
   hintText?: string
   titleText?: string
 }
 
+interface VeilState {
+  kind: 'initial' | 'idle'
+  revealing: boolean
+}
+
 const MIN_VISIBLE_MS = 650
-const REVEAL_MS = 700
+// Matches CSS @keyframes playerOverlayOut duration (1.35s) in violet.css.
+const REVEAL_MS = 1350
 
 export function PlayerLoadingOverlay({
-  visible,
+  mode,
   error = null,
   onRetry,
   hintText = 'A moment. The picture is taking shape.',
   titleText = 'Preparing the film',
 }: PlayerLoadingOverlayProps) {
-  const [rendered, setRendered] = useState(visible)
-  const [revealing, setRevealing] = useState(false)
+  const [veil, setVeil] = useState<VeilState | null>(() =>
+    mode === 'idle' || mode === 'initial' ? { kind: mode, revealing: false } : null,
+  )
   const shownAtRef = useRef<number>(0)
 
   useEffect(() => {
@@ -28,30 +38,31 @@ export function PlayerLoadingOverlay({
     let hideTimer: ReturnType<typeof setTimeout> | undefined
     let revealTimer: ReturnType<typeof setTimeout> | undefined
 
-    if (visible || error) {
+    if (mode === 'initial' || mode === 'idle' || error) {
+      const kind: 'initial' | 'idle' = mode === 'idle' && !error ? 'idle' : 'initial'
       if (shownAtRef.current === 0) {
         shownAtRef.current = Date.now()
       }
-      if (!rendered || revealing) {
-        showTimer = setTimeout(() => {
-          setRendered(true)
-          setRevealing(false)
-        }, 0)
-      }
-    } else if (rendered) {
-      const remaining = Math.max(0, MIN_VISIBLE_MS - (Date.now() - shownAtRef.current))
+      showTimer = setTimeout(() => {
+        setVeil((prev) =>
+          prev && prev.kind === kind && !prev.revealing ? prev : { kind, revealing: false },
+        )
+      }, 0)
+    } else if (mode === 'hidden' && veil) {
+      const kind = veil.kind
+      const remaining =
+        kind === 'initial' ? Math.max(0, MIN_VISIBLE_MS - (Date.now() - shownAtRef.current)) : 0
       hideTimer = setTimeout(() => {
         shownAtRef.current = 0
         const reduceMotion =
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-        if (reduceMotion) {
-          setRendered(false)
+        if (kind !== 'initial' || reduceMotion) {
+          setVeil(null)
           return
         }
-        setRevealing(true)
+        setVeil({ kind: 'initial', revealing: true })
         revealTimer = setTimeout(() => {
-          setRendered(false)
-          setRevealing(false)
+          setVeil(null)
         }, REVEAL_MS)
       }, remaining)
     }
@@ -61,24 +72,38 @@ export function PlayerLoadingOverlay({
       if (hideTimer) clearTimeout(hideTimer)
       if (revealTimer) clearTimeout(revealTimer)
     }
-  }, [visible, error, rendered, revealing])
+  }, [mode, error, veil])
 
-  if (!rendered) {
+  if (mode === 'buffering' && !error) {
+    return (
+      <div className="player-buffering-overlay" role="status" aria-label="Буферизация видео">
+        <span className="player-buffering-pill">
+          <Loader2 className="size-4 animate-spin" />
+          Буферизация…
+        </span>
+      </div>
+    )
+  }
+
+  if (!veil || (mode === 'hidden' && veil.kind !== 'initial' && !veil.revealing)) {
     return null
   }
 
-  const state = error ? 'error' : revealing ? 'ready' : 'loading'
+  const isIdle = veil.kind === 'idle' && !veil.revealing && !error
+  const state = error ? 'error' : veil.revealing ? 'ready' : 'loading'
+  const classes = [
+    'player-loading',
+    isIdle ? 'player-loading--idle' : '',
+    veil.revealing ? 'is-revealing' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <div
-      className={`player-loading${revealing ? ' is-revealing' : ''}`}
-      data-state={state}
-      role="status"
-      aria-live="polite"
-    >
+    <div className={classes} data-state={state} role="status" aria-live="polite">
       <div className="liquid-wash" aria-hidden="true" />
       <div className="loading-content">
-        <PlasmaOrb active={!revealing} />
+        <PlasmaOrb active={!veil.revealing} />
         <div className="loading-message">
           <div className="orb-hint">{hintText}</div>
           <div className="loading-copy">{titleText}</div>

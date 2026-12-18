@@ -14,6 +14,7 @@ import { cn } from 'cn'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
+import { VioletSelect } from '@/components/ui/select-control'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -21,7 +22,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { PlayerLoadingOverlay } from '../components/effects/PlayerLoadingOverlay'
+import {
+  PlayerLoadingOverlay,
+  type LoaderMode,
+} from '../components/effects/PlayerLoadingOverlay'
 import { FilePicker } from '../components/player/FilePicker'
 import { LibraryFileList } from '../components/player/LibraryFileList'
 import { SubtitleOverlay } from '../components/player/SubtitleOverlay'
@@ -97,6 +101,8 @@ export function PlayerPage() {
   const [trackErrors, setTrackErrors] = useState<TrackErrorMap>(INITIAL_ERRORS)
   const [selectedWord, setSelectedWord] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(true)
+  const [initialLoadedSrc, setInitialLoadedSrc] = useState<string | null>(null)
+  const [episodeStubSeason, setEpisodeStubSeason] = useState('2')
 
   const wasPlayingBeforeCardRef = useRef(false)
   const loadSequenceRef = useRef<SequenceMap>({ en: 0, ru: 0 })
@@ -115,6 +121,8 @@ export function PlayerPage() {
 
   const selectedLibraryFileId = selectedLibraryFile?.id ?? null
   const isBuffering = usePlayerLoading(player, Boolean(videoSource))
+  const currentSrcKey = typeof videoSource?.src === 'string' ? videoSource.src : null
+  const initialLoadingDone = currentSrcKey !== null && initialLoadedSrc === currentSrcKey
 
   const routerLocalPath =
     location.state && typeof location.state === 'object' && 'localPath' in location.state
@@ -177,6 +185,17 @@ export function PlayerPage() {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!player || !currentSrcKey) {
+      return
+    }
+    return player.subscribe((state) => {
+      if (state.canPlay && !state.waiting) {
+        setInitialLoadedSrc(currentSrcKey)
+      }
+    })
+  }, [player, currentSrcKey])
 
   useEffect(() => {
     if (sourceMode !== 'library' || !librarySubtitlesData) {
@@ -242,7 +261,7 @@ export function PlayerPage() {
       setSelectedLibraryFile(null)
       setTracks(INITIAL_TRACKS)
       setTrackErrors(INITIAL_ERRORS)
-      if (nextMode === 'local' && queryFileId !== null) {
+      if (queryFileId !== null) {
         setSearchParams({}, { replace: true })
       }
     },
@@ -254,11 +273,14 @@ export function PlayerPage() {
       resetPlayback()
       setVideoFileName(file.name)
       setVideoSource(createVideoSource(file, URL.createObjectURL(file)))
+      if (queryFileId !== null) {
+        setSearchParams({}, { replace: true })
+      }
     },
-    [resetPlayback],
+    [resetPlayback, queryFileId, setSearchParams],
   )
 
-  const handleLibraryFileSelected = useCallback(
+  const applyLibraryFile = useCallback(
     (file: LibraryFile) => {
       if (file.id === selectedLibraryFileId && videoSource) {
         return
@@ -278,6 +300,16 @@ export function PlayerPage() {
     [resetPlayback, selectedLibraryFileId, videoSource],
   )
 
+  const handleLibraryFileSelected = useCallback(
+    (file: LibraryFile) => {
+      applyLibraryFile(file)
+      if (queryFileId !== file.id) {
+        setSearchParams({ fileId: String(file.id) }, { replace: true })
+      }
+    },
+    [applyLibraryFile, queryFileId, setSearchParams],
+  )
+
   useEffect(() => {
     if (queryFileId === null) {
       lastQueryKeyRef.current = null
@@ -295,6 +327,13 @@ export function PlayerPage() {
     }
     lastQueryKeyRef.current = key
 
+    if (
+      selectedLibraryFileId === queryFileId &&
+      videoSource?.src === getLibraryStreamUrl(queryFileId)
+    ) {
+      return
+    }
+
     const file: LibraryFile =
       fileLookupQuery.data && fileLookupQuery.data.id === queryFileId
         ? fileLookupQuery.data
@@ -305,8 +344,15 @@ export function PlayerPage() {
             modifiedAt: null,
             matchStatus: 'PENDING',
           }
-    handleLibraryFileSelected(file)
-  }, [queryFileId, initialLocalPath, fileLookupQuery.data, handleLibraryFileSelected])
+    applyLibraryFile(file)
+  }, [
+    queryFileId,
+    initialLocalPath,
+    fileLookupQuery.data,
+    selectedLibraryFileId,
+    videoSource,
+    applyLibraryFile,
+  ])
 
   const handleSubtitleSelected = useCallback(
     async (language: SubtitleLanguage, file: File) => {
@@ -430,11 +476,24 @@ export function PlayerPage() {
   const hasTracks = Boolean(tracks.en || tracks.ru)
   const languageMode = enVisible && ruVisible ? 'both' : enVisible ? 'en' : ruVisible ? 'ru' : 'none'
   const displayTitle = videoFileName ?? (queryFileId !== null ? `Файл #${queryFileId}` : 'EnSub Player')
+  const isFileApplied = selectedLibraryFileId === queryFileId && Boolean(videoSource)
+  const showLookupError =
+    queryFileId !== null && !isFileApplied && fileLookupQuery.isError
   const showMissingFileNotice =
     queryFileId !== null &&
+    !isFileApplied &&
     !initialLocalPath &&
     !fileLookupQuery.isPending &&
-    !fileLookupQuery.data
+    fileLookupQuery.isSuccess &&
+    fileLookupQuery.data === null
+
+  const loaderMode: LoaderMode = !videoSource
+    ? 'idle'
+    : videoError || (isBuffering && !initialLoadingDone)
+      ? 'initial'
+      : isBuffering
+        ? 'buffering'
+        : 'hidden'
 
   return (
     <div className="player-route flex flex-col gap-5">
@@ -452,6 +511,27 @@ export function PlayerPage() {
         </div>
         <span className="tag">Soft Liquid Cinema</span>
       </div>
+
+      {showLookupError ? (
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-foreground"
+          role="alert"
+        >
+          <span className="flex items-center gap-2">
+            <CircleAlert className="size-4 shrink-0 text-destructive" />
+            Не удалось связаться с backend при загрузке файла медиатеки.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void fileLookupQuery.refetch()}
+            disabled={fileLookupQuery.isFetching}
+          >
+            Повторить
+          </Button>
+        </div>
+      ) : null}
 
       {showMissingFileNotice ? (
         <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground" role="status">
@@ -499,7 +579,7 @@ export function PlayerPage() {
             ) : null}
 
             <PlayerLoadingOverlay
-              visible={!videoSource || isBuffering}
+              mode={loaderMode}
               error={videoSource ? videoError : null}
               onRetry={handleRetryVideo}
               hintText={
@@ -603,9 +683,28 @@ export function PlayerPage() {
               </div>
               <span className="stage-badge">Этап 2</span>
             </div>
+            <div className="mb-3 flex items-center gap-3">
+              <label htmlFor="episodeStubSeason" className="text-xs text-muted-foreground">
+                Season (демо)
+              </label>
+              <div className="w-40">
+                <VioletSelect
+                  id="episodeStubSeason"
+                  ariaLabel="Сезон (демо, этап 2)"
+                  value={episodeStubSeason}
+                  options={[
+                    { value: '1', label: 'Season 1' },
+                    { value: '2', label: 'Season 2' },
+                    { value: '3', label: 'Season 3' },
+                  ]}
+                  onChange={setEpisodeStubSeason}
+                />
+              </div>
+            </div>
             <div className="episode-stub">
-              Подборка эпизодов из TMDB и переход между сериями появятся в этапе 2. Сейчас можно
-              выбрать любой видеофайл из медиатеки или открыть локальный файл.
+              Подборка эпизодов сезона {episodeStubSeason} из TMDB и переход между сериями
+              появятся в этапе 2. Сейчас можно выбрать любой видеофайл из медиатеки или открыть
+              локальный файл.
             </div>
           </section>
         </div>
@@ -618,21 +717,21 @@ export function PlayerPage() {
 
           <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
             <label htmlFor="quickLanguage">Language</label>
-            <select
+            <VioletSelect
               id="quickLanguage"
-              className="control"
+              ariaLabel="Язык субтитров"
               value={languageMode}
-              onChange={(event) => {
-                const mode = event.currentTarget.value
+              options={[
+                { value: 'both', label: 'English + Русский (EN + RU)' },
+                { value: 'en', label: 'Только English (EN)' },
+                { value: 'ru', label: 'Только Русский (RU)' },
+                { value: 'none', label: 'Скрыть субтитры' },
+              ]}
+              onChange={(mode) => {
                 setTrackVisible('en', mode === 'both' || mode === 'en')
                 setTrackVisible('ru', mode === 'both' || mode === 'ru')
               }}
-            >
-              <option value="both">English + Русский (EN + RU)</option>
-              <option value="en">Только English (EN)</option>
-              <option value="ru">Только Русский (RU)</option>
-              <option value="none">Скрыть субтитры</option>
-            </select>
+            />
           </div>
 
           <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
@@ -669,15 +768,16 @@ export function PlayerPage() {
 
           <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
             <label htmlFor="quickPosition">Position</label>
-            <select
+            <VioletSelect
               id="quickPosition"
-              className="control"
+              ariaLabel="Положение субтитров"
               value={position}
-              onChange={(event) => setPosition(event.currentTarget.value as SubtitlePosition)}
-            >
-              <option value="bottom">Снизу</option>
-              <option value="top">Сверху</option>
-            </select>
+              options={[
+                { value: 'bottom', label: 'Снизу' },
+                { value: 'top', label: 'Сверху' },
+              ]}
+              onChange={(next) => setPosition(next as SubtitlePosition)}
+            />
           </div>
 
           <div className="mt-4 flex flex-col gap-2.5">

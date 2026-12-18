@@ -22,6 +22,7 @@ export function SubtitleOverlay({
 }: SubtitleOverlayProps) {
   const player = useMediaPlayer()
   const fontSizePx = useSubtitleSettingsStore((state) => state.fontSizePx)
+  const fontFamily = useSubtitleSettingsStore((state) => state.fontFamily)
   const textColor = useSubtitleSettingsStore((state) => state.textColor)
   const backgroundColor = useSubtitleSettingsStore((state) => state.backgroundColor)
   const backgroundOpacity = useSubtitleSettingsStore((state) => state.backgroundOpacity)
@@ -45,6 +46,7 @@ export function SubtitleOverlay({
 
   const cueStyle: CSSProperties = {
     fontSize: `${fontSizePx}px`,
+    fontFamily: `"${fontFamily}", sans-serif`,
     color: textColor,
     backgroundColor: hexToRgba(backgroundColor, backgroundOpacity),
   }

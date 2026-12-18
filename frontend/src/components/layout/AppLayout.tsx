@@ -1,8 +1,13 @@
-import { useEffect } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useUiPreferencesStore } from '../../stores/uiPreferencesStore'
 import { AmbientBackground } from '../effects/AmbientBackground'
+import {
+  RouteTransitionContext,
+  type NavigateTransitionOptions,
+} from './route-transition-context'
+
+const LEAVE_DELAY_MS = 240
 
 const NAV_ITEMS = [
   {
@@ -65,14 +70,133 @@ const NAV_ITEMS = [
 
 export function AppLayout() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [draftSearch, setDraftSearch] = useState('')
   const ambientEnabled = useUiPreferencesStore((state) => state.ambientEnabled)
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const navigateTo = useCallback(
+    (to: string, options?: NavigateTransitionOptions) => {
+      const target = new URL(to, window.location.href)
+      if (
+        !options?.state &&
+        target.pathname === location.pathname &&
+        target.search === location.search
+      ) {
+        return
+      }
+      if (leaveTimerRef.current) {
+        clearTimeout(leaveTimerRef.current)
+        leaveTimerRef.current = null
+      }
+      const reduceMotion =
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+      if (reduceMotion || target.pathname === location.pathname) {
+        navigate(to, options)
+        return
+      }
+      document.body.classList.add('is-leaving')
+      leaveTimerRef.current = setTimeout(() => {
+        leaveTimerRef.current = null
+        navigate(to, options)
+        setTimeout(() => {
+          document.body.classList.remove('is-leaving')
+        }, 30)
+      }, LEAVE_DELAY_MS)
+    },
+    [location.pathname, location.search, navigate],
+  )
 
   useEffect(() => {
+    document.body.classList.remove('is-leaving')
     window.scrollTo(0, 0)
   }, [location.pathname])
 
+  useEffect(() => {
+    return () => {
+      if (leaveTimerRef.current) {
+        clearTimeout(leaveTimerRef.current)
+      }
+      document.body.classList.remove('is-leaving')
+    }
+  }, [])
+
+  useEffect(() => {
+    const handleDocumentClick = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return
+      }
+      if (!(event.target instanceof Element)) {
+        return
+      }
+      const link = event.target.closest('a[href]')
+      if (!link || link.getAttribute('target') === '_blank' || link.hasAttribute('download')) {
+        return
+      }
+      const href = link.getAttribute('href')
+      if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) {
+        return
+      }
+      const target = new URL(href, window.location.href)
+      if (target.origin !== window.location.origin) {
+        return
+      }
+      if (target.pathname === location.pathname && target.search === location.search) {
+        event.preventDefault()
+        return
+      }
+      event.preventDefault()
+      navigateTo(target.pathname + target.search)
+    }
+    document.addEventListener('click', handleDocumentClick, true)
+    return () => document.removeEventListener('click', handleDocumentClick, true)
+  }, [location.pathname, location.search, navigateTo])
+
+  const transitionValue = useMemo(() => ({ navigateTo }), [navigateTo])
+  const onDiscover = location.pathname === '/discover'
+  const searchValue = onDiscover ? (searchParams.get('q') ?? '') : draftSearch
+
+  const handleSearchChange = (value: string) => {
+    if (onDiscover) {
+      const next = new URLSearchParams(searchParams)
+      if (value) {
+        next.set('q', value)
+      } else {
+        next.delete('q')
+      }
+      setSearchParams(next, { replace: true })
+    } else {
+      setDraftSearch(value)
+    }
+  }
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') {
+      return
+    }
+    event.preventDefault()
+    const q = event.currentTarget.value.trim()
+    if (onDiscover) {
+      const next = new URLSearchParams(searchParams)
+      if (q) next.set('q', q)
+      else next.delete('q')
+      setSearchParams(next, { replace: false })
+      return
+    }
+    navigateTo(`/discover${q ? `?q=${encodeURIComponent(q)}` : ''}`)
+    setDraftSearch('')
+  }
+
   return (
-    <>
+    <RouteTransitionContext.Provider value={transitionValue}>
       <AmbientBackground enabled={ambientEnabled} />
       <div className="app">
         <aside className="sidebar">
@@ -111,36 +235,33 @@ export function AppLayout() {
         </aside>
         <main className="main">
           <header className="topbar">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <label className="search opacity-70" title="Этап 2">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m16 16 5 5" />
-                  </svg>
-                  <input
-                    placeholder="Search movies, series..."
-                    autoComplete="off"
-                    disabled
-                    aria-label="Поиск по каталогу (появится на этапе 2)"
-                  />
-                  <span className="tag shrink-0">Этап 2</span>
-                </label>
-              </TooltipTrigger>
-              <TooltipContent>Этап 2</TooltipContent>
-            </Tooltip>
+            <label className="search" htmlFor="globalSearch">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m16 16 5 5" />
+              </svg>
+              <input
+                id="globalSearch"
+                type="search"
+                placeholder={onDiscover ? 'Search by title or genre…' : 'Search movies, series… (Enter → Discover)'}
+                autoComplete="off"
+                value={searchValue}
+                onChange={(event) => handleSearchChange(event.currentTarget.value)}
+                onKeyDown={handleSearchKeyDown}
+              />
+            </label>
           </header>
           <div key={location.pathname} className="route-fade">
             <Outlet />
           </div>
         </main>
       </div>
-    </>
+    </RouteTransitionContext.Provider>
   )
 }

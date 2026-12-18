@@ -39,6 +39,7 @@ describe('useSubtitleSettingsStore', () => {
   it('starts with expected defaults', () => {
     const state = useSubtitleSettingsStore.getState()
     expect(state.fontSizePx).toBe(24)
+    expect(state.fontFamily).toBe('DM Sans')
     expect(state.textColor).toBe('#ffffff')
     expect(state.backgroundColor).toBe('#000000')
     expect(state.backgroundOpacity).toBe(0.65)
@@ -72,6 +73,17 @@ describe('useSubtitleSettingsStore', () => {
     expect(updated.backgroundColor).toBe('#112244')
     expect(updated.position).toBe('top')
     expect(updated.autoPause).toBe(false)
+  })
+
+  it('updates and validates font family with persistence', () => {
+    useSubtitleSettingsStore.getState().setFontFamily('Georgia')
+    expect(useSubtitleSettingsStore.getState().fontFamily).toBe('Georgia')
+
+    const raw = memoryStorage.getItem(STORAGE_KEY) ?? ''
+    expect(raw).toContain('"fontFamily":"Georgia"')
+
+    useSubtitleSettingsStore.getState().setFontFamily('InvalidFont' as never)
+    expect(useSubtitleSettingsStore.getState().fontFamily).toBe('Georgia')
   })
 
   it('rounds track offsets and toggles visibility independently', () => {

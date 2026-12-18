@@ -76,6 +76,14 @@ export const DISCOVER_TITLES: readonly CatalogTitle[] = [
     genre: 'Drama',
     progress: 81,
   },
+  {
+    slug: 'the-bear',
+    title: 'The Bear',
+    poster: '/posters/bear.svg',
+    meta: 'Drama · Series · S2 · E4',
+    genre: 'Drama',
+    progress: 68,
+  },
 ]
 
 export const SERIES_ITEMS = [

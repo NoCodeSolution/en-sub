@@ -12,7 +12,10 @@ export function HomePage() {
     <>
       <section className="hero">
         <div className="hero-content">
-          <span className="eyebrow">Featured tonight · Curated for you</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="eyebrow">Featured tonight · Curated for you</span>
+            <span className="stage-badge">Этап 2 · Демо</span>
+          </div>
           <h1>
             Stories worth
             <br />
@@ -32,10 +35,10 @@ export function HomePage() {
             customizable English subtitles.
           </p>
           <div className="actions">
-            <Link className="btn btn-primary" to="/player">
+            <Link className="btn btn-primary" to="/library">
               ▶ &nbsp; Watch now
             </Link>
-            <Link className="btn btn-ghost" to="/movie">
+            <Link className="btn btn-ghost" to="/library">
               ＋ &nbsp; Details
             </Link>
           </div>
@@ -46,7 +49,10 @@ export function HomePage() {
       <section className="section">
         <div className="section-head">
           <div>
-            <h2>Continue watching</h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2>Continue watching</h2>
+              <span className="stage-badge">Этап 2 · Демо</span>
+            </div>
             <p>Pick up right where you left off.</p>
           </div>
           <Link className="text-link" to="/library">
@@ -55,7 +61,7 @@ export function HomePage() {
         </div>
         <div className="shelf">
           {CONTINUE_WATCHING.map((item) => (
-            <MovieCard key={item.slug} item={item} />
+            <MovieCard key={item.slug} item={item} to="/library" />
           ))}
         </div>
       </section>
@@ -63,16 +69,19 @@ export function HomePage() {
       <section className="section">
         <div className="section-head">
           <div>
-            <h2>Picked for your mood</h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2>Picked for your mood</h2>
+              <span className="stage-badge">Этап 2 · Демо</span>
+            </div>
             <p>A little wonder for your next movie night.</p>
           </div>
-          <Link className="text-link" to="/discover">
+          <Link className="text-link" to="/library">
             Explore all →
           </Link>
         </div>
         <div className="shelf">
           {moodPicks.map((item) => (
-            <MovieCard key={item.slug} item={item} />
+            <MovieCard key={item.slug} item={item} to="/library" />
           ))}
         </div>
       </section>
@@ -82,8 +91,8 @@ export function HomePage() {
           <span className="eyebrow">Your subtitle space</span>
           <h2 style={{ margin: '9px 0' }}>Make every line yours.</h2>
           <p className="muted" style={{ lineHeight: 1.7 }}>
-            Tune English subtitles to your eyes and your pace. Your choices stay with you
-            across the experience. Каталог TMDB и подборки появятся на этапе 2.
+            Настройки субтитров уже работают и сохраняются на этом устройстве. Откройте
+            библиотеку или плеер, чтобы смотреть реальные файлы с двойными субтитрами.
           </p>
           <Link className="btn btn-ghost" to="/settings">
             Subtitle preferences ↗
