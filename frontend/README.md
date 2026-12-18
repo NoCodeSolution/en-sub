@@ -1,34 +1,44 @@
 # EnSub — Frontend
 
-React + TypeScript + Vite, Vidstack Player (UI плеера), Tailwind CSS v4 +
-shadcn/ui (тёмная тема). Маршрут `/player` — видеоплеер с двойными
-интерактивными субтитрами (EN/RU, SRT/VTT).
+React + TypeScript + Vite, **дизайн-система Violet Cinema v11.1** (тёмная фиолетовая
+тема, sidebar + topbar, ambient linework, plasma-orb), Vidstack Player,
+Tailwind CSS v4 + shadcn/ui (shadcn-токены переопределены в фиолетовую палитру).
 
-## Источники видео
+## Маршруты
 
-На странице `/player` переключатель «Локальный файл» / «Медиатека»:
+- `/` — Home (витрина прототипа, демо-контент этапа 2, карточки ведут в плеер).
+- `/discover` — Discover (статичная витрина с фильтром жанров).
+- `/series` — Series (витрина сериалов и демо-гид по эпизодам).
+- `/library` — My Library с реальными файлами из `GET /api/library/files`.
+  Выбор карточки открывает `/player?fileId=N`. Состояния загрузки (plasma-orb),
+  пустой медиатеки и недоступности backend обрабатываются на странице.
+- `/movie` — карточка фильма (демо Interstellar, этап 2).
+- `/player` — реальный плеер EnSub (Vidstack + двойные интерактивные субтитры
+  EN/RU, карточка слова на shadcn Dialog, автопауза, повтор реплики R/К,
+  настройки в Zustand + localStorage). Поддерживает источники «Локальный файл» и
+  «Медиатека», query-параметр `?fileId=N`, plasma-orb поверх при загрузке и
+  буферизации, правую панель быстрых настроек и полную панель настроек.
+- `/settings` — Preferences: настройки субтитров из стора с живым демо-кадром,
+  автопауза, видимость и offset дорожек, переключатель ambient-фона.
+- `/profile` — Profile (демо-профиль, аккаунты на этапе 3).
 
-- **Локальный файл** — выбор файла через `<input type="file">` (object URL,
-  без отправки на сервер).
-- **Медиатека** — список файлов из `GET /api/library/files?page=&size=`
-  (TanStack Query: загрузка, пустая медиатека, ошибка недоступности backend).
-  Воспроизведение идёт напрямую по `GET /api/library/files/{fileId}/stream`
-  (Range-запросы выполняет браузер). При выборе файла автоматически
-  запрашиваются дорожки `GET /api/library/files/{fileId}/subtitles`, группируются
-  по `languageCode`, и для `en`/`ru` загружается WebVTT через
-  `GET /api/subtitles/{trackId}/content`.
+## Дизайн-система
 
-Ручная загрузка субтитров (`.srt` / `.vtt`) для EN и RU доступна в обоих режимах
-и имеет приоритет над автозагруженными дорожками, если пользователь выбрал свой
-файл до завершения запроса к backend.
+- `src/styles/violet.css` — стили прототипа Violet Cinema v11.1 в `@layer components`
+  (токены, sidebar/topbar, panels, hero, shelves, episode cards, subtitle-demo,
+  liquid-lines, player-loading, keyframes и `prefers-reduced-motion`).
+- `src/index.css` — переопределённые CSS-переменные shadcn/ui под палитру Violet.
+- `src/components/effects/AmbientBackground.tsx` — фоновое свечение и линии,
+  плавно реагирующие на курсор (отключаются при `prefers-reduced-motion`).
+- `src/components/effects/PlasmaOrb.tsx` — жидкая сфера (SVG + деформация силуэта
+  к курсору), `PlayerLoadingOverlay.tsx` — лоадер поверх кадра плеера с reveal-анимацией.
+- Постеры скопированы в `public/posters/` (без внешних image-хостов и Google Fonts).
 
 ## Кодировка субтитров
 
 Поддерживаются входные файлы только в **UTF-8** (с BOM и без) и **UTF-16**
-(LE/BE, с BOM или с характерным чередованием NUL-байтов). Файлы в других
-кодировках (например, Windows-1251) отклоняются с понятной ошибкой — проверка
-выполняется строгим UTF-8-декодером и по наличию символа замены `U+FFFD`
-(``) или NUL-байтов в декодированном тексте.
+(LE/BE). Файлы в других кодировках (например, Windows-1251) отклоняются с
+понятной ошибкой — проверка строгим UTF-8-декодером и по `U+FFFD`/NUL-байтам.
 
 ## Команды
 
@@ -37,20 +47,6 @@ npm install
 npm run dev      # dev-сервер Vite (прокси /api и /healthz → localhost:8080)
 npm run build    # строгая проверка типов (tsc -b) + production-сборка
 npm run lint     # tsc -b + oxlint
-npm test         # Vitest: парсер SRT/VTT, кодировки, токенизация, cue, store
+npm test         # Vitest: парсер SRT/VTT, кодировки, токены, cue, стор, плеер, сфера
 npm run preview  # предпросмотр production-сборки
 ```
-
-## Структура `src/`
-
-- `app/` — `queryClient` TanStack Query для серверного состояния.
-- `components/ui/` — компоненты shadcn/ui (Radix UI + Tailwind, `cn()` из пакета `cn`).
-- `components/player/` — Vidstack-плеер, список медиатеки, оверлей субтитров,
-  карточка слова (shadcn Dialog), настройки.
-- `pages/` — страница плеера.
-- `features/library/` — API-клиент медиатеки, типы DTO, группировка дорожек.
-- `features/subtitles/` — декодер UTF-8/UTF-16, парсер SRT/VTT, токенизация,
-  поиск активной cue.
-- `features/player/` — подписка на активную cue через store Vidstack
-  (`MediaPlayerInstance`) и формирование `VideoSrc`.
-- `stores/` — Zustand-хранилище настроек субтитров (localStorage).

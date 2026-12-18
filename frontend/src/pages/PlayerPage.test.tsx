@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PlayerPage } from './PlayerPage'
 
@@ -121,16 +122,18 @@ function stubLibraryFetch() {
   return fetchMock
 }
 
-function renderPlayer() {
+function renderPlayer(initialEntry = '/player') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <PlayerPage />
-      </TooltipProvider>
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <PlayerPage />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -176,5 +179,18 @@ describe('PlayerPage — library source', () => {
       })
       expect(subtitleCalls).toHaveLength(1)
     })
+  })
+
+  it('auto-selects a library file when opened with ?fileId=7', async () => {
+    stubLibraryFetch()
+    renderPlayer('/player?fileId=7')
+
+    await screen.findByText('Привет, мир!')
+    await waitFor(() => {
+      expect(document.querySelector('.subtitle-cue--en')?.textContent).toBe('Hello, world!')
+    })
+    expect(
+      screen.getByRole('tab', { name: /Медиатека/ }).getAttribute('aria-selected'),
+    ).toBe('true')
   })
 })

@@ -9,10 +9,11 @@ import {
   DefaultVideoLayout,
   defaultLayoutIcons,
 } from '@vidstack/react/player/layouts/default'
-import { CircleAlert, Film, HardDrive, Library, Repeat1, Settings2 } from 'lucide-react'
+import { CircleAlert, HardDrive, Library, Repeat1 } from 'lucide-react'
+import { cn } from 'cn'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -20,22 +21,26 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { PlayerLoadingOverlay } from '../components/effects/PlayerLoadingOverlay'
 import { FilePicker } from '../components/player/FilePicker'
 import { LibraryFileList } from '../components/player/LibraryFileList'
 import { SubtitleOverlay } from '../components/player/SubtitleOverlay'
 import { SubtitleSettingsPanel } from '../components/player/SubtitleSettingsPanel'
 import { WordCard } from '../components/player/WordCard'
 import {
+  fetchLibraryFiles,
   fetchLibraryFileSubtitles,
   fetchSubtitleTrackContent,
   getLibraryStreamUrl,
 } from '../features/library/api'
+import { parseLibraryFileId } from '../features/library/fileParams'
 import { pickDefaultTrackByLanguage } from '../features/library/groupTracks'
 import type {
   LibraryFile,
   LibrarySubtitleTrackMeta,
 } from '../features/library/types'
 import { createStreamVideoSource, createVideoSource } from '../features/player/videoSource'
+import { usePlayerLoading } from '../features/player/usePlayerLoading'
 import {
   findRepeatableCue,
   trackTimeMs,
@@ -49,7 +54,10 @@ import type {
   SubtitleLanguage,
   SubtitleTrack,
 } from '../features/subtitles/types'
-import { useSubtitleSettingsStore } from '../stores/subtitleSettingsStore'
+import {
+  useSubtitleSettingsStore,
+  type SubtitlePosition,
+} from '../stores/subtitleSettingsStore'
 
 type SourceMode = 'local' | 'library'
 type TrackMap = Record<SubtitleLanguage, SubtitleTrack | null>
@@ -75,6 +83,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function PlayerPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const queryFileId = parseLibraryFileId(searchParams.get('fileId'))
+
   const [sourceMode, setSourceMode] = useState<SourceMode>('local')
   const [player, setPlayer] = useState<MediaPlayerInstance | null>(null)
   const [videoSource, setVideoSource] = useState<VideoSrc | null>(null)
@@ -89,8 +101,45 @@ export function PlayerPage() {
   const wasPlayingBeforeCardRef = useRef(false)
   const loadSequenceRef = useRef<SequenceMap>({ en: 0, ru: 0 })
   const libraryTokenRef = useRef<SequenceMap>({ en: 0, ru: 0 })
-  const subtitlePosition = useSubtitleSettingsStore((state) => state.position)
+  const lastQueryKeyRef = useRef<string | null>(null)
+
+  const fontSizePx = useSubtitleSettingsStore((state) => state.fontSizePx)
+  const backgroundOpacity = useSubtitleSettingsStore((state) => state.backgroundOpacity)
+  const position = useSubtitleSettingsStore((state) => state.position)
+  const enVisible = useSubtitleSettingsStore((state) => state.en.visible)
+  const ruVisible = useSubtitleSettingsStore((state) => state.ru.visible)
+  const setFontSizePx = useSubtitleSettingsStore((state) => state.setFontSizePx)
+  const setBackgroundOpacity = useSubtitleSettingsStore((state) => state.setBackgroundOpacity)
+  const setPosition = useSubtitleSettingsStore((state) => state.setPosition)
+  const setTrackVisible = useSubtitleSettingsStore((state) => state.setTrackVisible)
+
   const selectedLibraryFileId = selectedLibraryFile?.id ?? null
+  const isBuffering = usePlayerLoading(player, Boolean(videoSource))
+
+  const routerLocalPath =
+    location.state && typeof location.state === 'object' && 'localPath' in location.state
+      ? (location.state as { localPath?: unknown }).localPath
+      : undefined
+  const initialLocalPath = typeof routerLocalPath === 'string' ? routerLocalPath : null
+
+  const fileLookupQuery = useQuery({
+    queryKey: ['library-file-lookup', queryFileId],
+    enabled: queryFileId !== null && selectedLibraryFileId !== queryFileId,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      for (let page = 0; page < 10; page += 1) {
+        const result = await fetchLibraryFiles(page, 50, signal)
+        const found = result.content.find((item) => item.id === queryFileId)
+        if (found) {
+          return found
+        }
+        if (page + 1 >= result.totalPages) {
+          return null
+        }
+      }
+      return null
+    },
+  })
 
   const librarySubtitlesQuery = useQuery({
     queryKey: ['library-file-subtitles', selectedLibraryFileId],
@@ -186,14 +235,18 @@ export function PlayerPage() {
       const ruToken = loadSequenceRef.current.ru + 1
       loadSequenceRef.current = { en: enToken, ru: ruToken }
       libraryTokenRef.current = { en: enToken, ru: ruToken }
+      lastQueryKeyRef.current = null
       setSourceMode(nextMode)
       setVideoSource(null)
       setVideoFileName(null)
       setSelectedLibraryFile(null)
       setTracks(INITIAL_TRACKS)
       setTrackErrors(INITIAL_ERRORS)
+      if (nextMode === 'local' && queryFileId !== null) {
+        setSearchParams({}, { replace: true })
+      }
     },
-    [sourceMode, resetPlayback],
+    [sourceMode, resetPlayback, queryFileId, setSearchParams],
   )
 
   const handleLocalVideoSelected = useCallback(
@@ -207,7 +260,7 @@ export function PlayerPage() {
 
   const handleLibraryFileSelected = useCallback(
     (file: LibraryFile) => {
-      if (file.id === selectedLibraryFileId) {
+      if (file.id === selectedLibraryFileId && videoSource) {
         return
       }
       resetPlayback()
@@ -215,14 +268,45 @@ export function PlayerPage() {
       const ruToken = loadSequenceRef.current.ru + 1
       loadSequenceRef.current = { en: enToken, ru: ruToken }
       libraryTokenRef.current = { en: enToken, ru: ruToken }
+      setSourceMode('library')
       setSelectedLibraryFile(file)
       setVideoFileName(file.localPath.split('/').pop() ?? file.localPath)
       setVideoSource(createStreamVideoSource(getLibraryStreamUrl(file.id), file.localPath))
       setTracks(INITIAL_TRACKS)
       setTrackErrors(INITIAL_ERRORS)
     },
-    [resetPlayback, selectedLibraryFileId],
+    [resetPlayback, selectedLibraryFileId, videoSource],
   )
+
+  useEffect(() => {
+    if (queryFileId === null) {
+      lastQueryKeyRef.current = null
+      return
+    }
+
+    const resolvedPath = initialLocalPath ?? fileLookupQuery.data?.localPath ?? null
+    if (!resolvedPath) {
+      return
+    }
+
+    const key = `${queryFileId}:${resolvedPath}`
+    if (lastQueryKeyRef.current === key) {
+      return
+    }
+    lastQueryKeyRef.current = key
+
+    const file: LibraryFile =
+      fileLookupQuery.data && fileLookupQuery.data.id === queryFileId
+        ? fileLookupQuery.data
+        : {
+            id: queryFileId,
+            localPath: resolvedPath,
+            size: 0,
+            modifiedAt: null,
+            matchStatus: 'PENDING',
+          }
+    handleLibraryFileSelected(file)
+  }, [queryFileId, initialLocalPath, fileLookupQuery.data, handleLibraryFileSelected])
 
   const handleSubtitleSelected = useCallback(
     async (language: SubtitleLanguage, file: File) => {
@@ -336,162 +420,302 @@ export function PlayerPage() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedWord, handleCloseCard, repeatCurrentCue])
 
+  const handleRetryVideo = () => {
+    setVideoError(null)
+    if (videoSource) {
+      setVideoSource({ ...videoSource })
+    }
+  }
+
   const hasTracks = Boolean(tracks.en || tracks.ru)
+  const languageMode = enVisible && ruVisible ? 'both' : enVisible ? 'en' : ruVisible ? 'ru' : 'none'
+  const displayTitle = videoFileName ?? (queryFileId !== null ? `Файл #${queryFileId}` : 'EnSub Player')
+  const showMissingFileNotice =
+    queryFileId !== null &&
+    !initialLocalPath &&
+    !fileLookupQuery.isPending &&
+    !fileLookupQuery.data
 
   return (
-    <div className="player-page mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <Card className="source-panel" aria-label="Источники воспроизведения">
-        <CardContent className="flex flex-col gap-4">
-          <Tabs
-            value={sourceMode}
-            onValueChange={(value) => handleSourceModeChange(value as SourceMode)}
-            className="gap-3"
-          >
-            <TabsList aria-label="Источник видео">
-              <TabsTrigger value="local">
-                <HardDrive data-icon="inline-start" />
-                Локальный файл
-              </TabsTrigger>
-              <TabsTrigger value="library">
-                <Library data-icon="inline-start" />
-                Медиатека
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="local">
-              <FilePicker
-                label="Выбрать видео"
-                kind="video"
-                accept="video/*,.mkv,.avi,.mov,.mp4,.webm"
-                fileName={sourceMode === 'local' ? videoFileName : null}
-                onFileSelected={handleLocalVideoSelected}
-              />
-            </TabsContent>
-            <TabsContent value="library" className="flex flex-col gap-2">
-              <LibraryFileList
-                active={sourceMode === 'library'}
-                selectedFileId={selectedLibraryFileId}
-                onSelectFile={handleLibraryFileSelected}
-              />
-              {librarySubtitlesQuery.isError ? (
-                <p
-                  className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"
-                  role="status"
-                >
-                  <CircleAlert className="size-3.5 shrink-0 text-destructive" />
-                  Не удалось загрузить дорожки медиатеки — можно выбрать SRT/VTT вручную.
-                </p>
-              ) : null}
-            </TabsContent>
-          </Tabs>
-
-          <Separator />
-
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            <FilePicker
-              label="Субтитры EN"
-              accept=".srt,.vtt"
-              fileName={tracks.en?.fileName ?? null}
-              detail={
-                tracks.en
-                  ? `${tracks.en.cues.length} реплик`
-                  : 'UTF-8 / UTF-16 · SRT или VTT'
-              }
-              error={trackErrors.en}
-              onFileSelected={(file) => void handleSubtitleSelected('en', file)}
-            />
-            <FilePicker
-              label="Субтитры RU"
-              accept=".srt,.vtt"
-              fileName={tracks.ru?.fileName ?? null}
-              detail={
-                tracks.ru
-                  ? `${tracks.ru.cues.length} реплик`
-                  : 'UTF-8 / UTF-16 · SRT или VTT'
-              }
-              error={trackErrors.ru}
-              onFileSelected={(file) => void handleSubtitleSelected('ru', file)}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <section className="player-stage w-full" aria-label="Видеоплеер">
-        {videoSource ? (
-          <MediaPlayer
-            ref={setPlayer}
-            src={videoSource}
-            title={videoFileName ?? 'EnSub Player'}
-            preload="metadata"
-            playsInline
-            className="player-video w-full overflow-hidden rounded-xl ring-1 ring-foreground/10"
-            onError={(detail) =>
-              setVideoError(
-                detail.message ||
-                  'Браузер не смог воспроизвести этот видеофайл (проверьте кодек).',
-              )
-            }
-          >
-            <MediaProvider />
-            <SubtitleOverlay
-              enTrack={tracks.en}
-              ruTrack={tracks.ru}
-              onWordClick={handleWordClick}
-            />
-            {selectedWord !== null ? (
-              <WordCard
-                word={selectedWord}
-                subtitlePosition={subtitlePosition}
-                onClose={handleCloseCard}
-              />
-            ) : null}
-            <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" />
-          </MediaPlayer>
-        ) : (
-          <div className="player-placeholder flex aspect-video max-h-[74vh] w-full flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-card/40 p-8 text-center">
-            <Film className="size-10 text-muted-foreground/50" />
-            <p className="m-0 text-lg font-medium text-foreground">EnSub Player</p>
-            <p className="m-0 max-w-md text-sm text-muted-foreground">
-              {sourceMode === 'local'
-                ? 'Выберите локальный видеофайл и две дорожки субтитров (EN и RU), чтобы начать просмотр.'
-                : 'Выберите файл из медиатеки — дорожки EN и RU подхватятся автоматически, либо загрузите SRT/VTT вручную.'}
-            </p>
-          </div>
-        )}
-        {videoError ? (
-          <p className="mt-2 text-sm text-destructive" role="alert">
-            {videoError}
+    <div className="player-route flex flex-col gap-5">
+      <div className="page-title">
+        <div>
+          <span className="eyebrow">Now playing · EnSub</span>
+          <h1 style={{ fontSize: 30 }}>{displayTitle}</h1>
+          <p>
+            {videoFileName
+              ? sourceMode === 'library'
+                ? selectedLibraryFile?.localPath ?? 'Из медиатеки EnSub'
+                : 'Локальный видеофайл · двойные интерактивные субтитры'
+              : 'Выберите файл из медиатеки или локальный видеофайл ниже'}
           </p>
-        ) : null}
-      </section>
+        </div>
+        <span className="tag">Soft Liquid Cinema</span>
+      </div>
 
-      <div className="player-toolbar flex flex-wrap items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
+      {showMissingFileNotice ? (
+        <p className="m-0 flex items-center gap-2 text-xs text-muted-foreground" role="status">
+          <CircleAlert className="size-3.5 text-destructive" />
+          Файл с ID {queryFileId} не найден в медиатеке. Выберите файл вручную ниже.
+        </p>
+      ) : null}
+
+      <div className="player-page">
+        <div className="player-main-col">
+          <div
+            className={cn('video-frame', videoSource && 'video-frame--active')}
+            data-testid="video-frame"
+          >
+            {videoSource ? (
+              <MediaPlayer
+                ref={setPlayer}
+                src={videoSource}
+                title={videoFileName ?? 'EnSub Player'}
+                preload="metadata"
+                playsInline
+                className="player-video h-full w-full"
+                onError={(detail) =>
+                  setVideoError(
+                    detail.message ||
+                      'Браузер не смог воспроизвести этот видеофайл (проверьте кодек).',
+                  )
+                }
+              >
+                <MediaProvider />
+                <SubtitleOverlay
+                  enTrack={tracks.en}
+                  ruTrack={tracks.ru}
+                  onWordClick={handleWordClick}
+                />
+                {selectedWord !== null ? (
+                  <WordCard
+                    word={selectedWord}
+                    subtitlePosition={position}
+                    onClose={handleCloseCard}
+                  />
+                ) : null}
+                <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" />
+              </MediaPlayer>
+            ) : null}
+
+            <PlayerLoadingOverlay
+              visible={!videoSource || isBuffering}
+              error={videoSource ? videoError : null}
+              onRetry={handleRetryVideo}
+              hintText={
+                videoSource
+                  ? 'A moment. The picture is taking shape.'
+                  : 'Выберите файл в медиатеке или локальный видеофайл'
+              }
+              titleText={videoSource ? 'Preparing the film' : 'Violet Cinema'}
+            />
+          </div>
+
+          <div className="section-head" style={{ margin: '0' }}>
+            <div>
+              <h2>{videoFileName ?? 'Video source'}</h2>
+              <p>
+                {videoSource
+                  ? 'Клик по английскому слову открывает карточку · клавиша R повторяет реплику'
+                  : 'Дорожки EN и RU автоматически загружаются для файлов медиатеки'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tag">{videoSource ? 'Готово к просмотру' : 'Ожидание видео'}</span>
+            </div>
+          </div>
+
+          <section className="panel" aria-label="Источники воспроизведения">
+            <Tabs
+              value={sourceMode}
+              onValueChange={(value) => handleSourceModeChange(value as SourceMode)}
+              className="gap-3"
+            >
+              <TabsList aria-label="Источник видео">
+                <TabsTrigger value="local">
+                  <HardDrive data-icon="inline-start" />
+                  Локальный файл
+                </TabsTrigger>
+                <TabsTrigger value="library">
+                  <Library data-icon="inline-start" />
+                  Медиатека
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="local">
+                <FilePicker
+                  label="Выбрать видео"
+                  kind="video"
+                  accept="video/*,.mkv,.avi,.mov,.mp4,.webm"
+                  fileName={sourceMode === 'local' ? videoFileName : null}
+                  onFileSelected={handleLocalVideoSelected}
+                />
+              </TabsContent>
+              <TabsContent value="library" className="flex flex-col gap-2">
+                <LibraryFileList
+                  active={sourceMode === 'library'}
+                  selectedFileId={selectedLibraryFileId}
+                  onSelectFile={handleLibraryFileSelected}
+                />
+                {librarySubtitlesQuery.isError ? (
+                  <p
+                    className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"
+                    role="status"
+                  >
+                    <CircleAlert className="size-3.5 shrink-0 text-destructive" />
+                    Не удалось загрузить дорожки медиатеки — можно выбрать SRT/VTT вручную.
+                  </p>
+                ) : null}
+              </TabsContent>
+            </Tabs>
+
+            <Separator className="my-4" />
+
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              <FilePicker
+                label="Субтитры EN"
+                accept=".srt,.vtt"
+                fileName={tracks.en?.fileName ?? null}
+                detail={
+                  tracks.en ? `${tracks.en.cues.length} реплик` : 'UTF-8 / UTF-16 · SRT или VTT'
+                }
+                error={trackErrors.en}
+                onFileSelected={(file) => void handleSubtitleSelected('en', file)}
+              />
+              <FilePicker
+                label="Субтитры RU"
+                accept=".srt,.vtt"
+                fileName={tracks.ru?.fileName ?? null}
+                detail={
+                  tracks.ru ? `${tracks.ru.cues.length} реплик` : 'UTF-8 / UTF-16 · SRT или VTT'
+                }
+                error={trackErrors.ru}
+                onFileSelected={(file) => void handleSubtitleSelected('ru', file)}
+              />
+            </div>
+          </section>
+
+          <section className="episode-browser panel" aria-labelledby="episodesHeading">
+            <div className="episode-browser__head">
+              <div>
+                <span className="eyebrow">Keep watching</span>
+                <h2 id="episodesHeading">Episodes</h2>
+                <p className="muted">Сезоны и эпизоды сериалов появятся в этапе 2.</p>
+              </div>
+              <span className="stage-badge">Этап 2</span>
+            </div>
+            <div className="episode-stub">
+              Подборка эпизодов из TMDB и переход между сериями появятся в этапе 2. Сейчас можно
+              выбрать любой видеофайл из медиатеки или открыть локальный файл.
+            </div>
+          </section>
+        </div>
+
+        <aside className="panel player-quick-panel" aria-label="Быстрые настройки субтитров">
+          <h2>Subtitle settings</h2>
+          <p className="muted" style={{ fontSize: 12, lineHeight: 1.6, margin: '8px 0 14px' }}>
+            Быстрые настройки во время просмотра.
+          </p>
+
+          <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
+            <label htmlFor="quickLanguage">Language</label>
+            <select
+              id="quickLanguage"
+              className="control"
+              value={languageMode}
+              onChange={(event) => {
+                const mode = event.currentTarget.value
+                setTrackVisible('en', mode === 'both' || mode === 'en')
+                setTrackVisible('ru', mode === 'both' || mode === 'ru')
+              }}
+            >
+              <option value="both">English + Русский (EN + RU)</option>
+              <option value="en">Только English (EN)</option>
+              <option value="ru">Только Русский (RU)</option>
+              <option value="none">Скрыть субтитры</option>
+            </select>
+          </div>
+
+          <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
+            <label htmlFor="quickFontSize">
+              Text size <b>{fontSizePx}px</b>
+            </label>
+            <input
+              id="quickFontSize"
+              className="range"
+              type="range"
+              min={14}
+              max={48}
+              step={1}
+              value={fontSizePx}
+              onChange={(event) => setFontSizePx(event.currentTarget.valueAsNumber)}
+            />
+          </div>
+
+          <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
+            <label>Background</label>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                className={cn('toggle', backgroundOpacity > 0 && 'on')}
+                aria-pressed={backgroundOpacity > 0}
+                aria-label="Фон субтитров"
+                onClick={() => setBackgroundOpacity(backgroundOpacity > 0 ? 0 : 0.65)}
+              />
+              <span className="muted text-xs">
+                {backgroundOpacity > 0 ? `Вкл · ${Math.round(backgroundOpacity * 100)}%` : 'Выкл'}
+              </span>
+            </div>
+          </div>
+
+          <div className="form-row" style={{ gridTemplateColumns: '1fr' }}>
+            <label htmlFor="quickPosition">Position</label>
+            <select
+              id="quickPosition"
+              className="control"
+              value={position}
+              onChange={(event) => setPosition(event.currentTarget.value as SubtitlePosition)}
+            >
+              <option value="bottom">Снизу</option>
+              <option value="top">Сверху</option>
+            </select>
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2.5">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="w-full">
+                  <Button
+                    type="button"
+                    className="repeat-cue-button w-full"
+                    onClick={repeatCurrentCue}
+                    disabled={!videoSource || !hasTracks}
+                  >
+                    <Repeat1 data-icon="inline-start" />
+                    Повторить реплику
+                    <kbd className="ml-1 rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[10px] leading-none">
+                      R
+                    </kbd>
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Переход к началу текущей реплики (клавиша R)</TooltipContent>
+            </Tooltip>
+
             <Button
               type="button"
-              className="repeat-cue-button"
-              onClick={repeatCurrentCue}
-              disabled={!videoSource || !hasTracks}
+              variant="outline"
+              className="settings-toggle-button w-full"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((open) => !open)}
             >
-              <Repeat1 data-icon="inline-start" />
-              Повторить реплику
-              <kbd className="ml-1 rounded bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-[10px] leading-none">
-                R
-              </kbd>
+              {settingsOpen ? 'Скрыть полные настройки' : 'Все настройки субтитров'}
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>Переход к началу текущей реплики (клавиша R)</TooltipContent>
-        </Tooltip>
-        <Button
-          type="button"
-          variant="outline"
-          className="settings-toggle-button"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen((open) => !open)}
-        >
-          <Settings2 data-icon="inline-start" />
-          {settingsOpen ? 'Скрыть настройки' : 'Настройки субтитров'}
-        </Button>
+
+            <Link to="/settings" className="btn btn-ghost w-full">
+              All subtitle settings ↗
+            </Link>
+          </div>
+        </aside>
       </div>
 
       {settingsOpen ? <SubtitleSettingsPanel /> : null}
