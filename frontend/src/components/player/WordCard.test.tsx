@@ -345,4 +345,145 @@ describe('WordCard', () => {
     expect(document.activeElement).toBe(anchor)
     anchor.remove()
   })
+
+  it('restores focus to connected anchorEl on × click and outside pointerdown, without mousedown listener', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(WORD_PAYLOAD)),
+    )
+    const anchor = document.createElement('button')
+    anchor.textContent = 'anchor word'
+    document.body.appendChild(anchor)
+    const onClose = vi.fn()
+
+    const first = renderCard(<WordCard word="went" anchorEl={anchor} onClose={onClose} />)
+    fireEvent.mouseDown(document.body)
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(document.body)
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(anchor)
+    first.unmount()
+
+    onClose.mockClear()
+    const second = renderCard(<WordCard word="went" anchorEl={anchor} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть карточку' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(anchor)
+    second.unmount()
+
+    anchor.remove()
+  })
+
+  it('does not force focus to anchorEl when card unmounts without close (cue change)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(WORD_PAYLOAD)),
+    )
+    const anchor = document.createElement('button')
+    const other = document.createElement('button')
+    document.body.append(anchor, other)
+
+    const { unmount } = renderCard(
+      <WordCard word="went" anchorEl={anchor} onClose={vi.fn()} />,
+    )
+    other.focus()
+    expect(document.activeElement).toBe(other)
+
+    unmount()
+    expect(document.activeElement).toBe(other)
+    anchor.remove()
+    other.remove()
+  })
+
+  it('does not crash on close when anchorEl is disconnected from DOM', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(WORD_PAYLOAD)),
+    )
+    const anchor = document.createElement('button')
+    const onClose = vi.fn()
+    renderCard(<WordCard word="went" anchorEl={anchor} onClose={onClose} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть карточку' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves portal into fullscreenElement and back on fullscreenchange without refetching', async () => {
+    let currentFullscreen: HTMLElement | null = null
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => currentFullscreen,
+    })
+    const fsEl = document.createElement('div')
+    document.body.appendChild(fsEl)
+    const fetchMock = vi.fn<FetchMockFn>(async () => jsonResponse(WORD_PAYLOAD))
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      renderCard(<WordCard word="went" onClose={vi.fn()} />)
+      expect(await screen.findByText('идти')).toBeTruthy()
+      expect(screen.getByRole('dialog').parentElement).toBe(document.body)
+
+      currentFullscreen = fsEl
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'))
+      })
+      expect(screen.getByRole('dialog').parentElement).toBe(fsEl)
+      expect(fsEl.querySelector('.translation-card')?.textContent).toContain('идти')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      currentFullscreen = null
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'))
+      })
+      expect(screen.getByRole('dialog').parentElement).toBe(document.body)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+      fsEl.remove()
+    }
+  })
+
+  it('stops Space/K/arrows/R and Escape in capture phase before native bubble listeners on document/window', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(WORD_PAYLOAD)),
+    )
+    const onClose = vi.fn()
+    renderCard(<WordCard word="went" onClose={onClose} />)
+
+    const card = screen.getByRole('dialog')
+    const inner = card.querySelector('.translation-card__title-group') as HTMLElement
+    const windowBubbleSpy = vi.fn()
+    const documentBubbleSpy = vi.fn()
+    window.addEventListener('keydown', windowBubbleSpy)
+    document.addEventListener('keydown', documentBubbleSpy)
+
+    try {
+      for (const key of [' ', 'k', 'K', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'r']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        act(() => {
+          inner.dispatchEvent(event)
+        })
+        expect(event.defaultPrevented).toBe(false)
+      }
+
+      expect(windowBubbleSpy).not.toHaveBeenCalled()
+      expect(documentBubbleSpy).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+
+      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      act(() => {
+        inner.dispatchEvent(escapeEvent)
+      })
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(escapeEvent.defaultPrevented).toBe(true)
+      expect(windowBubbleSpy).not.toHaveBeenCalled()
+      expect(documentBubbleSpy).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', windowBubbleSpy)
+      document.removeEventListener('keydown', documentBubbleSpy)
+    }
+  })
 })

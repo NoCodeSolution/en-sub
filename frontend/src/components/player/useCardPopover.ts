@@ -71,6 +71,13 @@ export function useCardPopover({
   onClose,
   preferredSide,
 }: UseCardPopoverOptions) {
+  const closeAndRestoreFocus = useCallback(() => {
+    if (anchorEl && anchorEl.isConnected) {
+      anchorEl.focus({ preventScroll: true })
+    }
+    onClose()
+  }, [anchorEl, onClose])
+
   const updatePosition = useCallback(() => {
     const card = cardRef.current
     if (!card) {
@@ -100,6 +107,7 @@ export function useCardPopover({
     updatePosition()
     window.addEventListener('resize', updatePosition)
     window.addEventListener('scroll', updatePosition, true)
+    document.addEventListener('fullscreenchange', updatePosition)
 
     const observer =
       typeof ResizeObserver !== 'undefined' && cardRef.current
@@ -112,6 +120,7 @@ export function useCardPopover({
     return () => {
       window.removeEventListener('resize', updatePosition)
       window.removeEventListener('scroll', updatePosition, true)
+      document.removeEventListener('fullscreenchange', updatePosition)
       observer?.disconnect()
     }
   }, [cardRef, updatePosition])
@@ -128,15 +137,11 @@ export function useCardPopover({
       if (target instanceof Element && target.closest('.subtitle-word')) {
         return
       }
-      onClose()
+      closeAndRestoreFocus()
     }
     document.addEventListener('pointerdown', handlePointerDown)
-    document.addEventListener('mousedown', handlePointerDown)
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      document.removeEventListener('mousedown', handlePointerDown)
-    }
-  }, [cardRef, onClose])
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [cardRef, closeAndRestoreFocus])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -145,14 +150,15 @@ export function useCardPopover({
       }
       event.preventDefault()
       event.stopPropagation()
-      onClose()
-      anchorEl?.focus()
+      closeAndRestoreFocus()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [anchorEl, onClose])
+  }, [closeAndRestoreFocus])
 
   useEffect(() => {
     cardRef.current?.focus({ preventScroll: true })
   }, [cardRef])
+
+  return { closeAndRestoreFocus }
 }

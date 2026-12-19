@@ -38,7 +38,7 @@ export function WordCard({
   const normalizedWord = word.trim()
   const { speak, canSpeak } = usePronunciation()
 
-  useCardPopover({
+  const { closeAndRestoreFocus } = useCardPopover({
     anchorEl,
     cardRef,
     onClose,
@@ -75,7 +75,7 @@ export function WordCard({
     <TranslationCardShell
       cardRef={cardRef}
       ariaLabel={`Карточка слова: ${word}`}
-      onClose={onClose}
+      onClose={closeAndRestoreFocus}
       busy={query.isPending}
       footerMeta={data?.provider}
       title={

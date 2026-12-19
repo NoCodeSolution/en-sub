@@ -128,10 +128,12 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       pendingSampleTime = performance.now()
       pointerDirty = true
       pointerInside = true
+      startLoop()
     }
 
     const handleEnter = () => {
       pointerInside = true
+      startLoop()
     }
 
     const handleLeave = () => {
@@ -143,6 +145,7 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       lastClientX = null
       lastClientY = null
       lastPointerTime = 0
+      startLoop()
     }
 
     const stopLoop = () => {
@@ -154,7 +157,7 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
 
     const breathe = (time: number) => {
       rafId = 0
-      if (reduceMotion || document.hidden || !inViewport) {
+      if (document.hidden || !inViewport) {
         return
       }
 
@@ -169,24 +172,37 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
       if (pointerDirty) {
         computePointerTargets()
       }
-      phase = time * 0.00031
-      const naturalX = Math.sin(phase * 0.73) * 0.018
-      const naturalY = Math.cos(phase * 0.59) * 0.016
+      if (!reduceMotion) {
+        phase = time * 0.00031
+      }
+      const amp = reduceMotion ? 0.4 : 1
+      const naturalX = reduceMotion ? 0 : Math.sin(phase * 0.73) * 0.018
+      const naturalY = reduceMotion ? 0 : Math.cos(phase * 0.59) * 0.016
       const followMs = pointerInside ? 310 : 1360
       const follow = 1 - Math.exp(-dt / followMs)
-      currentX += (targetX + naturalX - currentX) * follow
-      currentY += (targetY + naturalY - currentY) * follow
+      currentX += (targetX * amp + naturalX - currentX) * follow
+      currentY += (targetY * amp + naturalY - currentY) * follow
       const rippleFollow = 1 - Math.exp(-dt / 190)
       currentRipple += (targetRipple - currentRipple) * rippleFollow
       targetRipple *= Math.exp(-dt / 330)
       currentRipple *= Math.exp(-dt / 1450)
-      applySurface(currentX, currentY, currentRipple, time)
+      applySurface(currentX, currentY, currentRipple * amp, reduceMotion ? 0 : time)
+
+      if (
+        reduceMotion &&
+        !pointerDirty &&
+        Math.abs(targetX * amp - currentX) + Math.abs(targetY * amp - currentY) < 0.0012 &&
+        targetRipple < 0.0015 &&
+        currentRipple < 0.0015
+      ) {
+        return
+      }
 
       rafId = requestAnimationFrame(breathe)
     }
 
     const startLoop = () => {
-      if (rafId || reduceMotion || document.hidden || !inViewport) {
+      if (rafId || document.hidden || !inViewport) {
         return
       }
       lastAppliedTime = 0
@@ -204,11 +220,7 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
     const handleMotionChange = (event: MediaQueryListEvent) => {
       reduceMotion = event.matches
       stopLoop()
-      if (reduceMotion) {
-        applySurface(0, 0, 0, 0)
-      } else {
-        startLoop()
-      }
+      startLoop()
     }
 
     const observer =
@@ -234,11 +246,8 @@ export function PlasmaOrb({ active = true }: PlasmaOrbProps) {
     mediaQuery?.addEventListener('change', handleMotionChange)
     observer?.observe(orb)
 
-    if (reduceMotion) {
-      applySurface(0, 0, 0, 0)
-    } else {
-      startLoop()
-    }
+    applySurface(0, 0, 0, 0)
+    startLoop()
 
     return () => {
       stopLoop()

@@ -1,5 +1,5 @@
 import { Loader2, Plus, RotateCcw, X } from 'lucide-react'
-import { type ReactNode, type RefObject } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Tooltip,
@@ -42,7 +42,16 @@ export function TranslationCardShell({
   busy = false,
   className,
 }: TranslationCardShellProps) {
-  const portalTarget = getPortalTarget()
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(getPortalTarget)
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setPortalTarget(getPortalTarget())
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
+
   if (!portalTarget) {
     return null
   }
@@ -59,10 +68,16 @@ export function TranslationCardShell({
       onPointerDown={(event) => event.stopPropagation()}
       onPointerUp={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') {
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.nativeEvent.stopPropagation()
           event.stopPropagation()
+          onClose()
+          return
         }
+        event.nativeEvent.stopPropagation()
+        event.stopPropagation()
       }}
     >
       <div className="translation-card__header">

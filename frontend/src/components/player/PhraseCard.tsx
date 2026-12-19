@@ -35,7 +35,7 @@ export function PhraseCard({
   const cardRef = useRef<HTMLDivElement | null>(null)
   const normalizedPhrase = text.trim()
 
-  useCardPopover({
+  const { closeAndRestoreFocus } = useCardPopover({
     anchorEl,
     cardRef,
     onClose,
@@ -70,7 +70,7 @@ export function PhraseCard({
     <TranslationCardShell
       cardRef={cardRef}
       ariaLabel={`Карточка фразы: ${text}`}
-      onClose={onClose}
+      onClose={closeAndRestoreFocus}
       busy={query.isPending}
       footerMeta={query.data?.provider}
       title={
