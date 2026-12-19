@@ -261,7 +261,7 @@ export function SettingsPage() {
             <label>Ambient effects</label>
             <Switch
               checked={ambientEnabled}
-              aria-label="Фоновые линии и свечение"
+              aria-label="Фоновые aurora-ленты и свечение"
               onCheckedChange={setAmbientEnabled}
             />
           </div>

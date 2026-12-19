@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -9,6 +9,12 @@ import { PlayerPage } from './PlayerPage'
 
 const EN_VTT = 'WEBVTT\n\n1\n00:00:00.000 --> 00:00:04.000\nHello, world!\n'
 const RU_VTT = 'WEBVTT\n\n1\n00:00:00.000 --> 00:00:05.000\nПривет, мир!\n'
+
+const originalCurrentTimeDesc = Object.getOwnPropertyDescriptor(
+  HTMLMediaElement.prototype,
+  'currentTime',
+)
+let currentTimeWrites: number[] = []
 
 function jsonResponse(data: unknown): Response {
   return new Response(JSON.stringify(data), {
@@ -80,11 +86,36 @@ function stubBrowserApis() {
     configurable: true,
     value: vi.fn(),
   })
+
+  currentTimeWrites = []
+  Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+    configurable: true,
+    get(this: HTMLMediaElement) {
+      return originalCurrentTimeDesc?.get ? originalCurrentTimeDesc.get.call(this) : 0
+    },
+    set(this: HTMLMediaElement, value: number) {
+      currentTimeWrites.push(value)
+      originalCurrentTimeDesc?.set?.call(this, value)
+    },
+  })
 }
 
 function stubLibraryFetch(extraFile = false) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
+    if (url === '/api/translations/word') {
+      return jsonResponse({
+        lemma: 'hello',
+        transcription: null,
+        audioUrl: null,
+        translations: [{ text: 'привет', partOfSpeech: 'intj' }],
+        provider: 'mock',
+      })
+    }
+    if (url === '/api/translations/phrase') {
+      return jsonResponse({ translation: 'привет мир', provider: 'mock' })
+    }
 
     if (url.startsWith('/api/library/files?')) {
       const content = [
@@ -229,5 +260,49 @@ describe('PlayerPage — library source', () => {
     await waitFor(() => {
       expect(screen.getByTestId('router-location').textContent).toBe('/player?fileId=9')
     })
+  })
+
+  it('does not trigger R repeat or player play/seek shortcuts from inside an open card', async () => {
+    stubLibraryFetch()
+    renderPlayer('/player?fileId=7')
+
+    const helloButton = await screen.findByRole('button', { name: 'Hello' })
+    await waitFor(() => {
+      expect(document.querySelector('.subtitle-cue--en')?.textContent).toBe('Hello, world!')
+    })
+
+    const controlEvent = new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true })
+    act(() => {
+      document.body.dispatchEvent(controlEvent)
+    })
+    expect(controlEvent.defaultPrevented).toBe(true)
+
+    fireEvent.click(helloButton)
+    const card = await screen.findByRole('dialog', { name: /Карточка слова: Hello/ })
+    await screen.findByText('привет')
+
+    const playMock = HTMLMediaElement.prototype.play as unknown as ReturnType<typeof vi.fn>
+    const playCallsBefore = playMock.mock.calls.length
+    const writesBeforeCardKeys = currentTimeWrites.length
+    const windowBubbleSpy = vi.fn()
+    window.addEventListener('keydown', windowBubbleSpy)
+
+    try {
+      const innerTarget = card.querySelector('.translation-card__title-group') as HTMLElement
+      for (const key of ['r', 'R', ' ', 'k', 'ArrowLeft', 'ArrowRight']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        act(() => {
+          innerTarget.dispatchEvent(event)
+        })
+        expect(event.defaultPrevented).toBe(false)
+      }
+
+      expect(windowBubbleSpy).not.toHaveBeenCalled()
+      expect(playMock.mock.calls.length).toBe(playCallsBefore)
+      expect(currentTimeWrites.length).toBe(writesBeforeCardKeys)
+      expect(screen.getByRole('dialog')).toBe(card)
+    } finally {
+      window.removeEventListener('keydown', windowBubbleSpy)
+    }
   })
 })
